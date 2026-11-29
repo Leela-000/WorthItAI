@@ -31,17 +31,8 @@ const EMPTY_IDEA = {
 
 export function IdeaProvider({ children }) {
   const [idea, setIdea] = useState(EMPTY_IDEA)
-
-  const [mode, setMode] = useState('quick')
-
-  // Stores the response received from the FastAPI backend
-  const [analysisResult, setAnalysisResult] = useState(null)
-
-  // Tracks backend submission status
-  const [isSubmitting, setIsSubmitting] = useState(false)
-
-  // Stores submission errors
-  const [submitError, setSubmitError] = useState('')
+const [mode, setMode] = useState('quick')
+const [analysisResult, setAnalysisResult] = useState(null)
 
   function updateIdea(fields) {
     setIdea(prev => ({ ...prev, ...fields }))
@@ -57,22 +48,18 @@ export function IdeaProvider({ children }) {
 
   return (
     <IdeaContext.Provider
-      value={{
-        idea,
-        updateIdea,
-        resetIdea,
-        mode,
-        setMode,
-        analysisResult,
-        setAnalysisResult,
-        isSubmitting,
-        setIsSubmitting,
-        submitError,
-        setSubmitError,
-      }}
-    >
-      {children}
-    </IdeaContext.Provider>
+  value={{
+    idea,
+    updateIdea,
+    resetIdea,
+    mode,
+    setMode,
+    analysisResult,
+    setAnalysisResult,
+  }}
+>
+  {children}
+</IdeaContext.Provider>
   )
 }
 

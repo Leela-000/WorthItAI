@@ -309,24 +309,37 @@ export default function ExtractionPage() {
   } = useIdea()
 
   const navigate = useNavigate()
+const [loading, setLoading] = useState(true)
+const [editing, setEditing] = useState(null)
 
-  const [editing, setEditing] = useState(null)
+const [display, setDisplay] = useState({
+  name: '',
+  industry: '',
+  problem: '',
+  solution: '',
+  audience: '',
+  summary: '',
+})
 
-  // Actual details returned by Groq
-  const details = analysisResult?.extracted_details
+useEffect(() => {
+  if (!analysisResult) {
+    navigate('/submit')
+    return
+  }
 
-  // Actual results returned by Tavily
-  const webResults = analysisResult?.web_search_results || []
+  const extracted = analysisResult.extracted_details || {}
 
-  const [display, setDisplay] = useState(() => ({
-    name: details?.startup_name || idea.name || '',
-    industry: details?.industry || idea.industry || '',
-    problem: details?.problem || idea.problem || '',
-    solution: details?.solution || idea.solution || '',
-    audience: details?.target_audience || idea.audience || '',
-    summary: details?.summary || idea.description || '',
-  }))
+  setDisplay({
+    name: extracted.startup_name || '',
+    industry: extracted.industry || '',
+    problem: extracted.problem || '',
+    solution: extracted.solution || '',
+    audience: extracted.target_audience || '',
+    summary: extracted.summary || '',
+  })
 
+  setLoading(false)
+}, [analysisResult, navigate])
   function handleSave(field, value) {
     setDisplay(prev => ({
       ...prev,
@@ -423,6 +436,8 @@ export default function ExtractionPage() {
 
           <StepBar current={1} />
 
+    
+
           {/* Idea name banner */}
 
           <div
@@ -500,9 +515,8 @@ export default function ExtractionPage() {
             </span>
 
             <span>
-              These details were extracted from your submitted
-              idea using the AI backend. Review and edit them
-              before continuing to market research.
+              Groq AI has analysed your submitted startup idea and extracted the problem, proposed solution, target audience and industry. 
+              Review the information before continuing.
             </span>
           </div>
 

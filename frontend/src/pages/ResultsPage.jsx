@@ -2,12 +2,21 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect } from 'react'
 import {
-  Search,
+  ArrowLeft,
   ExternalLink,
+  TrendingUp,
+  Building2,
+  Activity,
+  Search,
   Lightbulb,
-  ArrowRight,
-  AlertTriangle,
+  Globe,
+  AlertCircle,
+  CheckCircle,
+  BarChart3,
+  Sparkles,
+  RefreshCw,
 } from 'lucide-react'
+
 import { useIdea } from '../data/IdeaContext'
 
 export default function ResultsPage() {

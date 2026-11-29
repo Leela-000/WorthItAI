@@ -1,7 +1,5 @@
 import { createContext, useContext, useState } from 'react'
 
-// ── Shared state: submitted idea data flows through the app ──
-
 const IdeaContext = createContext(null)
 
 export const INDUSTRIES = [
@@ -41,10 +39,12 @@ const [analysisResult, setAnalysisResult] = useState(null)
   }
 
   function resetIdea() {
-  setIdea(EMPTY_IDEA)
-  setMode('quick')
-  setAnalysisResult(null)
-}
+    setIdea(EMPTY_IDEA)
+    setMode('quick')
+    setAnalysisResult(null)
+    setIsSubmitting(false)
+    setSubmitError('')
+  }
 
   return (
     <IdeaContext.Provider
@@ -65,6 +65,10 @@ const [analysisResult, setAnalysisResult] = useState(null)
 
 export function useIdea() {
   const ctx = useContext(IdeaContext)
-  if (!ctx) throw new Error('useIdea must be used inside <IdeaProvider>')
+
+  if (!ctx) {
+    throw new Error('useIdea must be used inside <IdeaProvider>')
+  }
+
   return ctx
 }

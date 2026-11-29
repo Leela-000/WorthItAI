@@ -9,6 +9,7 @@ import {
   validateQuickForm, validateGuidedForm,
   isFormValid, charCountStatus,
 } from '../data/validation'
+import { submitIdea } from '../Services/api'
 
 const STEPS = ['Describe Idea', 'Review Understanding', 'Market Research']
 
@@ -317,11 +318,18 @@ function GuidedForm({ values, errors, onChange, showExample, onToggleExample, on
 
 /* ─── Main page ──────────────────────────────────────────── */
 export default function SubmitPage() {
-  const { idea, updateIdea, mode, setMode } = useIdea()
+  const {
+  idea,
+  updateIdea,
+  mode,
+  setMode,
+  setAnalysisResult,
+} = useIdea()
   const navigate = useNavigate()
   const [errors, setErrors] = useState({})
   const [submitted, setSubmitted] = useState(false)
   const [showExample, setShowExample] = useState(false)
+  const [apiError, setApiError] = useState('')
 
   function handleChange(field, val) {
     updateIdea({ [field]: val })
@@ -340,18 +348,55 @@ export default function SubmitPage() {
     setErrors({})
   }
 
-  function handleSubmit(e) {
-    e.preventDefault()
-    const errs = mode === 'quick'
-      ? validateQuickForm(idea)
-      : validateGuidedForm(idea)
+  
+async function handleSubmit(e) {
+  e.preventDefault()
 
-    setErrors(errs)
-    if (!isFormValid(errs)) return
+  const errs = mode === 'quick'
+    ? validateQuickForm(idea)
+    : validateGuidedForm(idea)
 
-    setSubmitted(true)
-    setTimeout(() => navigate('/extraction'), 900)
+  setErrors(errs)
+
+  if (!isFormValid(errs)) return
+
+  // Combine the user's form fields into the text
+  // expected by the FastAPI backend.
+  const ideaText = [
+    idea.name && `Startup Name: ${idea.name}`,
+    idea.description && `Description: ${idea.description}`,
+    idea.industry && `Industry: ${idea.industry}`,
+    idea.problem && `Problem: ${idea.problem}`,
+    idea.solution && `Solution: ${idea.solution}`,
+    idea.audience && `Target Audience: ${idea.audience}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+  setSubmitted(true)
+  setApiError('')
+  setAnalysisResult(null)
+
+  try {
+    // Call FastAPI -> Groq -> SQLite -> Tavily
+    const result = await submitIdea(ideaText)
+
+    // Store the actual backend response
+    setAnalysisResult(result)
+
+    // Move to the extraction page only after success
+    navigate('/extraction')
+  } catch (error) {
+    console.error('Idea submission error:', error)
+
+    setApiError(
+      error.message || 'Something went wrong. Please try again.'
+    )
+
+    setSubmitted(false)
   }
+}
+
 
   return (
     <>
@@ -426,7 +471,14 @@ export default function SubmitPage() {
                   />
                 )
               }
-
+              
+              
+              {apiError && (
+  <div className="sample-notice" style={{ marginTop: 20 }}>
+    <AlertCircle size={16} />
+    <span>{apiError}</span>
+  </div>
+)}
               <div style={{ marginTop: 32, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <button
                   type="submit"

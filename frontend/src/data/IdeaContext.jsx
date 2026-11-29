@@ -33,21 +33,33 @@ const EMPTY_IDEA = {
 
 export function IdeaProvider({ children }) {
   const [idea, setIdea] = useState(EMPTY_IDEA)
-  const [mode, setMode] = useState('quick') // 'quick' | 'guided'
+const [mode, setMode] = useState('quick')
+const [analysisResult, setAnalysisResult] = useState(null)
 
   function updateIdea(fields) {
     setIdea(prev => ({ ...prev, ...fields }))
   }
 
   function resetIdea() {
-    setIdea(EMPTY_IDEA)
-    setMode('quick')
-  }
+  setIdea(EMPTY_IDEA)
+  setMode('quick')
+  setAnalysisResult(null)
+}
 
   return (
-    <IdeaContext.Provider value={{ idea, updateIdea, resetIdea, mode, setMode }}>
-      {children}
-    </IdeaContext.Provider>
+    <IdeaContext.Provider
+  value={{
+    idea,
+    updateIdea,
+    resetIdea,
+    mode,
+    setMode,
+    analysisResult,
+    setAnalysisResult,
+  }}
+>
+  {children}
+</IdeaContext.Provider>
   )
 }
 

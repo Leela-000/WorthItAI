@@ -1,0 +1,20 @@
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Frontend generated files
+**/node_modules/
+**/dist/
+
+# Python generated files
+**/venv/
+**/__pycache__/
+*.py[cod]
+
+# Database files
+**/*.db
+
+# IDE files
+.vscode/

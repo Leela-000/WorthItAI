@@ -1,3 +1,4 @@
+
 import { createContext, useContext, useState } from 'react'
 
 const IdeaContext = createContext(null)
@@ -31,8 +32,10 @@ const EMPTY_IDEA = {
 
 export function IdeaProvider({ children }) {
   const [idea, setIdea] = useState(EMPTY_IDEA)
-const [mode, setMode] = useState('quick')
-const [analysisResult, setAnalysisResult] = useState(null)
+  const [mode, setMode] = useState('quick')
+  const [analysisResult, setAnalysisResult] = useState(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
 
   function updateIdea(fields) {
     setIdea(prev => ({ ...prev, ...fields }))
@@ -48,18 +51,22 @@ const [analysisResult, setAnalysisResult] = useState(null)
 
   return (
     <IdeaContext.Provider
-  value={{
-    idea,
-    updateIdea,
-    resetIdea,
-    mode,
-    setMode,
-    analysisResult,
-    setAnalysisResult,
-  }}
->
-  {children}
-</IdeaContext.Provider>
+      value={{
+        idea,
+        updateIdea,
+        resetIdea,
+        mode,
+        setMode,
+        analysisResult,
+        setAnalysisResult,
+        isSubmitting,
+        setIsSubmitting,
+        submitError,
+        setSubmitError,
+      }}
+    >
+      {children}
+    </IdeaContext.Provider>
   )
 }
 

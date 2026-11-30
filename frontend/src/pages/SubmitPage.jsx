@@ -491,13 +491,15 @@ export default function SubmitPage() {
   mode,
   setMode,
   setAnalysisResult,
+  isSubmitting,
+  setIsSubmitting,
+  submitError,
+  setSubmitError,
 } = useIdea()
   const navigate = useNavigate()
 
   const [errors, setErrors] = useState({})
   const [showExample, setShowExample] = useState(false)
-  const [apiError, setApiError] = useState('')
-
   function handleChange(field, val) {
     updateIdea({ [field]: val })
 
@@ -523,6 +525,7 @@ export default function SubmitPage() {
   }
 
   
+
 async function handleSubmit(e) {
   e.preventDefault()
 
@@ -534,8 +537,6 @@ async function handleSubmit(e) {
 
   if (!isFormValid(errs)) return
 
-  // Combine the user's form fields into the text
-  // expected by the FastAPI backend.
   const ideaText = [
     idea.name && `Startup Name: ${idea.name}`,
     idea.description && `Description: ${idea.description}`,
@@ -547,29 +548,25 @@ async function handleSubmit(e) {
     .filter(Boolean)
     .join('\n\n')
 
-  setSubmitted(true)
-  setApiError('')
+  setIsSubmitting(true)
+  setSubmitError('')
   setAnalysisResult(null)
 
   try {
-    // Call FastAPI -> Groq -> SQLite -> Tavily
     const result = await submitIdea(ideaText)
 
-    // Store the actual backend response
     setAnalysisResult(result)
-
-    // Move to the extraction page only after success
     navigate('/extraction')
   } catch (error) {
     console.error('Idea submission error:', error)
-
-    setApiError(
+    setSubmitError(
       error.message || 'Something went wrong. Please try again.'
     )
-
-    setSubmitted(false)
+  } finally {
+    setIsSubmitting(false)
   }
 }
+
 
 
   return (
@@ -694,12 +691,12 @@ async function handleSubmit(e) {
               }
               
               
-              {apiError && (
+              {/* {submitError && (
   <div className="sample-notice" style={{ marginTop: 20 }}>
     <AlertCircle size={16} />
     <span>{apiError}</span>
   </div>
-)}
+)} */}
               <div style={{ marginTop: 32, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <button
                   type="submit"

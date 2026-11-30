@@ -8,7 +8,6 @@ from routes.idea_routes import router as idea_router
 
 app = FastAPI(title="WorthIt AI")
 
-a
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -19,7 +18,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 app.include_router(
     idea_router,

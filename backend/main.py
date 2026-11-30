@@ -8,17 +8,18 @@ from routes.idea_routes import router as idea_router
 
 app = FastAPI(title="WorthIt AI")
 
+a
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
-        "https://worthit-ai.vercel.app",
-        "https://worth-it-m4mri2vc9-innovexa-06fc.vercel.app",
     ],
+    allow_origin_regex=r"https://worth-it-[a-z0-9]+-innovexa-06fc\.vercel\.app",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 
 app.include_router(
     idea_router,

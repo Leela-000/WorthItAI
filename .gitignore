@@ -1,11 +1,14 @@
-
-# Environment variables
+﻿# Environment variables
 .env
 .env.*
 !.env.example
+frontend/.env
+backend/.env
 
-# Frontend generated files
+# Dependencies
 **/node_modules/
+
+# Build output
 **/dist/
 
 # Python generated files
@@ -18,3 +21,8 @@
 
 # IDE files
 .vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db

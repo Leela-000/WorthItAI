@@ -1,0 +1,26 @@
+# Environment variables
+.env
+.env.*
+!.env.example
+frontend/.env
+backend/.env
+
+# Dependencies
+node_modules/
+frontend/node_modules/
+backend/venv/
+venv/
+
+# Build output
+dist/
+frontend/dist/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

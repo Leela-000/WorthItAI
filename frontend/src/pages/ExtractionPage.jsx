@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import {
   User,
@@ -303,10 +303,13 @@ function WebSearchResults({ results }) {
 
 export default function ExtractionPage() {
   const {
-    idea,
-    updateIdea,
-    analysisResult,
-  } = useIdea()
+  idea,
+  updateIdea,
+  analysisResult,
+} = useIdea()
+
+const details = analysisResult?.extracted_details
+const webResults = analysisResult?.web_search_results || []
 
   const navigate = useNavigate()
 const [loading, setLoading] = useState(true)
@@ -379,7 +382,7 @@ useEffect(() => {
   ]
 
   // Handle direct access without a submitted idea
-  if (!details) {
+  if (!analysisResult || !details) {
     return (
       <div className="section">
         <div className="container container--narrow">

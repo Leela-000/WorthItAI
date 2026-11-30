@@ -1,4 +1,4 @@
-# Environment variables
+﻿# Environment variables
 .env
 .env.*
 !.env.example
@@ -6,21 +6,23 @@ frontend/.env
 backend/.env
 
 # Dependencies
-node_modules/
-frontend/node_modules/
-backend/venv/
-venv/
+**/node_modules/
 
 # Build output
-dist/
-frontend/dist/
+**/dist/
 
-# Python cache
-__pycache__/
+# Python generated files
+**/venv/
+**/__pycache__/
 *.py[cod]
 
-# IDE and OS files
+# Database files
+**/*.db
+
+# IDE files
 .vscode/
 .idea/
+
+# OS files
 .DS_Store
 Thumbs.db

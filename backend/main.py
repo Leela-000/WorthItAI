@@ -1,21 +1,24 @@
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
 import models
 from routes.idea_routes import router as idea_router
-from fastapi.middleware.cors import CORSMiddleware
+
 app = FastAPI(title="WorthIt AI")
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
-        "https://worthit-ai.vercel.app"
     ],
+    allow_origin_regex=r"https://worth-it-[a-z0-9]+-innovexa-06fc\.vercel\.app",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 app.include_router(
     idea_router,
     prefix="/api/ideas",

@@ -26,3 +26,35 @@ export async function submitIdea(ideaText) {
 
   return data;
 }
+
+export async function runMarketOpportunity({
+  ideaId = null,
+  extractedDetails,
+  existingWebResults = null,
+}) {
+  if (!API_BASE_URL) {
+    throw new Error("Backend API URL is not configured.");
+  }
+
+  const response = await fetch(`${API_BASE_URL}/api/ideas/market-opportunity`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      idea_id: ideaId,
+      extracted_details: extractedDetails,
+      existing_web_results: existingWebResults,
+    }),
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      data.detail || data.message || "Market opportunity analysis failed."
+    );
+  }
+
+  return data;
+}

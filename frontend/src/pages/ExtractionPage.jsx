@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import {
   User,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 
 import { useIdea } from '../data/IdeaContext'
+import { runCompetitorAnalysis, runMarketOpportunity } from '../Services/api'
 
 const STEPS = [
   'Describe Idea',
@@ -303,46 +304,61 @@ function WebSearchResults({ results }) {
 
 export default function ExtractionPage() {
   const {
-  idea,
-  updateIdea,
-  analysisResult,
-} = useIdea()
+    idea,
+    updateIdea,
+    analysisResult,
+    updateAnalysisResult,
+  } = useIdea()
 
-const details = analysisResult?.extracted_details
-const webResults = analysisResult?.web_search_results || []
+  const details = analysisResult?.extracted_details
+  const webResults = analysisResult?.web_search_results || []
 
   const navigate = useNavigate()
-const [loading, setLoading] = useState(true)
-const [editing, setEditing] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [editing, setEditing] = useState(null)
+  const [hasEdited, setHasEdited] = useState(false)
+  const [isUpdatingMarket, setIsUpdatingMarket] = useState(false)
+  const continueLock = useRef(false)
+  const continueRequestRef = useRef(0)
+  const mountedRef = useRef(true)
 
-const [display, setDisplay] = useState({
-  name: '',
-  industry: '',
-  problem: '',
-  solution: '',
-  audience: '',
-  summary: '',
-})
-
-useEffect(() => {
-  if (!analysisResult) {
-    navigate('/submit')
-    return
-  }
-
-  const extracted = analysisResult.extracted_details || {}
-
-  setDisplay({
-    name: extracted.startup_name || '',
-    industry: extracted.industry || '',
-    problem: extracted.problem || '',
-    solution: extracted.solution || '',
-    audience: extracted.target_audience || '',
-    summary: extracted.summary || '',
+  const [display, setDisplay] = useState({
+    name: '',
+    industry: '',
+    problem: '',
+    solution: '',
+    audience: '',
+    summary: '',
   })
 
-  setLoading(false)
-}, [analysisResult, navigate])
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      continueRequestRef.current += 1
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!analysisResult) {
+      navigate('/submit')
+      return
+    }
+
+    const extracted = analysisResult.extracted_details || {}
+
+    setDisplay({
+      name: extracted.startup_name || '',
+      industry: extracted.industry || '',
+      problem: extracted.problem || '',
+      solution: extracted.solution || '',
+      audience: extracted.target_audience || '',
+      summary: extracted.summary || '',
+    })
+
+    setLoading(false)
+  }, [analysisResult, navigate])
+
   function handleSave(field, value) {
     setDisplay(prev => ({
       ...prev,
@@ -350,8 +366,101 @@ useEffect(() => {
     }))
 
     updateIdea({ [field]: value })
-
+    setHasEdited(true)
     setEditing(null)
+  }
+
+  async function handleContinueToMarket() {
+    if (continueLock.current) return
+
+    if (!hasEdited && analysisResult?.market_opportunity) {
+      navigate('/results')
+      return
+    }
+
+    const updatedExtracted = {
+      ...(analysisResult?.extracted_details || {}),
+      startup_name: display.name,
+      industry: display.industry,
+      problem: display.problem,
+      solution: display.solution,
+      target_audience: display.audience,
+      summary: display.summary,
+    }
+
+    if (!hasEdited) {
+      updateAnalysisResult({ extracted_details: updatedExtracted })
+      navigate('/results')
+      return
+    }
+
+    continueLock.current = true
+    const requestId = ++continueRequestRef.current
+    setIsUpdatingMarket(true)
+
+    let nextMarketOpportunity = null
+    let nextMarketStatus = 'error'
+    let nextMarketError = null
+
+    try {
+      const response = await runMarketOpportunity({
+        ideaId: analysisResult?.idea_id || null,
+        extractedDetails: updatedExtracted,
+        existingWebResults: webResults,
+      })
+      nextMarketOpportunity = response.market_opportunity
+      nextMarketStatus = response.market_opportunity_status
+      nextMarketError = response.error || null
+    } catch (error) {
+      nextMarketOpportunity = null
+      nextMarketStatus = 'error'
+      nextMarketError =
+        error.message || 'Unable to refresh market opportunity analysis.'
+    }
+
+    let nextCompetitorAnalysis = null
+    let nextCompetitorStatus = 'error'
+    let nextCompetitorError = null
+    let competitorRefreshed = false
+
+    try {
+      const response = await runCompetitorAnalysis({
+        ideaId: analysisResult?.idea_id || null,
+        extractedDetails: updatedExtracted,
+        marketOpportunity: nextMarketOpportunity,
+        existingWebResults: webResults,
+      })
+      nextCompetitorAnalysis = response.competitor_analysis
+      nextCompetitorStatus = response.competitor_analysis_status
+      nextCompetitorError = response.error || null
+      competitorRefreshed = true
+    } catch (error) {
+      nextCompetitorAnalysis = null
+      nextCompetitorStatus = 'error'
+      nextCompetitorError =
+        error.message || 'Unable to refresh competitor analysis.'
+    }
+
+    if (!mountedRef.current || requestId !== continueRequestRef.current) {
+      continueLock.current = false
+      return
+    }
+
+    const marketRefreshed = nextMarketStatus !== 'error' && nextMarketOpportunity
+    updateAnalysisResult({
+      extracted_details: updatedExtracted,
+      market_opportunity: nextMarketOpportunity,
+      market_opportunity_status: nextMarketStatus,
+      market_opportunity_error: nextMarketError,
+      competitor_analysis: nextCompetitorAnalysis,
+      competitor_analysis_status: nextCompetitorStatus,
+      competitor_analysis_error: nextCompetitorError,
+      market_analysis_stale: true,
+      competitor_analysis_stale: marketRefreshed && !competitorRefreshed,
+    })
+    setIsUpdatingMarket(false)
+    continueLock.current = false
+    navigate('/results')
   }
 
   const FIELDS = [
@@ -617,12 +726,25 @@ useEffect(() => {
             }}
           >
             <button
-              onClick={() => navigate('/results')}
+              onClick={handleContinueToMarket}
+              disabled={isUpdatingMarket}
               className="btn btn--primary btn--lg"
               style={{ flex: 1 }}
             >
-              Continue to Market Research
-              <ArrowRight size={18} />
+              {isUpdatingMarket ? (
+                <>
+                  <span
+                    className="loading-spinner"
+                    style={{ width: 18, height: 18, borderWidth: 2 }}
+                  />
+                  Updating research…
+                </>
+              ) : (
+                <>
+                  Continue to Market Research
+                  <ArrowRight size={18} />
+                </>
+              )}
             </button>
 
             <Link

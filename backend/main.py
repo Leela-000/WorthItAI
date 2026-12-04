@@ -11,6 +11,7 @@ app = FastAPI(title="WorthIt AI")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
+        "http://localhost:5174",
         "http://localhost:5173",
     ],
     allow_origin_regex=r"https://worth-it-[a-z0-9]+-innovexa-06fc\.vercel\.app",

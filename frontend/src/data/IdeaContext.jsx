@@ -41,6 +41,10 @@ export function IdeaProvider({ children }) {
     setIdea(prev => ({ ...prev, ...fields }))
   }
 
+  function updateAnalysisResult(patch) {
+    setAnalysisResult(prev => (prev ? { ...prev, ...patch } : prev))
+  }
+
   function resetIdea() {
     setIdea(EMPTY_IDEA)
     setMode('quick')
@@ -59,6 +63,7 @@ export function IdeaProvider({ children }) {
         setMode,
         analysisResult,
         setAnalysisResult,
+        updateAnalysisResult,
         isSubmitting,
         setIsSubmitting,
         submitError,

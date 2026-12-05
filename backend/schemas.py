@@ -199,3 +199,61 @@ class MarketOpportunityResponse(BaseModel):
     market_opportunity_status: Literal["completed", "partial", "insufficient_data", "error"]
     market_opportunity: Optional[MarketOpportunityResult] = None
     error: Optional[str] = None
+
+
+
+# ---------------------------------------------------------------------------
+# Milestone 2: Competitor Discovery and Comparison Shared Contracts
+# ---------------------------------------------------------------------------
+
+class CompetitorPricing(BaseModel):
+    summary: str = "Insufficient reliable pricing evidence in retrieved sources."
+    evidence_status: Literal[
+        "supported", "partial", "insufficient_data"
+    ] = "insufficient_data"
+    source_url: Optional[str] = None
+
+
+class CompetitorEvidenceCell(BaseModel):
+    competitor_name: str
+    value: str
+
+
+class CompetitorComparisonRow(BaseModel):
+    dimension: str
+    cells: List[CompetitorEvidenceCell] = Field(default_factory=list)
+
+
+class CompetitorRecommendation(BaseModel):
+    title: str
+    action: str
+    priority: Literal["High", "Medium", "Low"] = "Medium"
+
+
+class Competitor(BaseModel):
+    name: str
+    website: Optional[str] = None
+    category: Literal["direct", "indirect", "substitute"] = "direct"
+    description: str
+    target_customers: str = ""
+    key_features: List[str] = Field(default_factory=list)
+    pricing: CompetitorPricing = Field(default_factory=CompetitorPricing)
+    strengths: List[str] = Field(default_factory=list)
+    weaknesses: List[str] = Field(default_factory=list)
+    differentiation_vs_idea: str = ""
+    evidence_sources: List[SourceReference] = Field(default_factory=list)
+
+
+class CompetitorAnalysisResult(BaseModel):
+    status: Literal[
+        "completed", "partial", "insufficient_data"
+    ] = "completed"
+    competitors: List[Competitor] = Field(default_factory=list)
+    comparison_dimensions: List[str] = Field(default_factory=list)
+    comparison_rows: List[CompetitorComparisonRow] = Field(default_factory=list)
+    competitive_gaps: List[str] = Field(default_factory=list)
+    threats: List[str] = Field(default_factory=list)
+    recommendations: List[CompetitorRecommendation] = Field(default_factory=list)
+    sources: List[ResearchSource] = Field(default_factory=list)
+    limitations: List[str] = Field(default_factory=list)
+    research_queries_used: List[str] = Field(default_factory=list)

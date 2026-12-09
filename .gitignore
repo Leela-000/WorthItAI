@@ -1,0 +1,37 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Database files
+*.db
+*.sqlite
+*.sqlite3
+
+# Frontend dependencies
+node_modules/
+
+# Frontend build and cache
+.next/
+.vite/
+dist/
+build/
+coverage/
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# Temporary development files
+backend/test_json.py
+backend/routes/idea_routes_original.txt
+backend/routes/varun_routes_backup.txt

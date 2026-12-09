@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import {
   User,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 
 import { useIdea } from '../data/IdeaContext'
+import { runMarketOpportunity } from '../Services/api'
 
 const STEPS = [
   'Describe Idea',
@@ -306,26 +307,46 @@ export default function ExtractionPage() {
     idea,
     updateIdea,
     analysisResult,
+    updateAnalysisResult,
   } = useIdea()
 
-  const navigate = useNavigate()
-
-  const [editing, setEditing] = useState(null)
-
-  // Actual details returned by Groq
   const details = analysisResult?.extracted_details
-
-  // Actual results returned by Tavily
   const webResults = analysisResult?.web_search_results || []
 
-  const [display, setDisplay] = useState(() => ({
-    name: details?.startup_name || idea.name || '',
-    industry: details?.industry || idea.industry || '',
-    problem: details?.problem || idea.problem || '',
-    solution: details?.solution || idea.solution || '',
-    audience: details?.target_audience || idea.audience || '',
-    summary: details?.summary || idea.description || '',
-  }))
+  const navigate = useNavigate()
+  const [loading, setLoading] = useState(true)
+  const [editing, setEditing] = useState(null)
+  const [hasEdited, setHasEdited] = useState(false)
+  const [isUpdatingMarket, setIsUpdatingMarket] = useState(false)
+
+  const [display, setDisplay] = useState({
+    name: '',
+    industry: '',
+    problem: '',
+    solution: '',
+    audience: '',
+    summary: '',
+  })
+
+  useEffect(() => {
+    if (!analysisResult) {
+      navigate('/submit')
+      return
+    }
+
+    const extracted = analysisResult.extracted_details || {}
+
+    setDisplay({
+      name: extracted.startup_name || '',
+      industry: extracted.industry || '',
+      problem: extracted.problem || '',
+      solution: extracted.solution || '',
+      audience: extracted.target_audience || '',
+      summary: extracted.summary || '',
+    })
+
+    setLoading(false)
+  }, [analysisResult, navigate])
 
   function handleSave(field, value) {
     setDisplay(prev => ({
@@ -334,8 +355,58 @@ export default function ExtractionPage() {
     }))
 
     updateIdea({ [field]: value })
-
+    setHasEdited(true)
     setEditing(null)
+  }
+
+  async function handleContinueToMarket() {
+    if (!hasEdited && analysisResult?.market_opportunity) {
+      navigate('/results')
+      return
+    }
+
+    const updatedExtracted = {
+      ...(analysisResult?.extracted_details || {}),
+      startup_name: display.name,
+      industry: display.industry,
+      problem: display.problem,
+      solution: display.solution,
+      target_audience: display.audience,
+      summary: display.summary,
+    }
+
+    updateAnalysisResult({ extracted_details: updatedExtracted })
+
+    if (!hasEdited) {
+      navigate('/results')
+      return
+    }
+
+    setIsUpdatingMarket(true)
+    try {
+      const response = await runMarketOpportunity({
+        ideaId: analysisResult?.idea_id || null,
+        extractedDetails: updatedExtracted,
+        existingWebResults: webResults,
+      })
+      updateAnalysisResult({
+        extracted_details: updatedExtracted,
+        market_opportunity: response.market_opportunity,
+        market_opportunity_status: response.market_opportunity_status,
+        market_opportunity_error: response.error || null,
+      })
+    } catch (error) {
+      updateAnalysisResult({
+        extracted_details: updatedExtracted,
+        market_opportunity: null,
+        market_opportunity_status: 'error',
+        market_opportunity_error:
+          error.message || 'Unable to refresh market opportunity analysis.',
+      })
+    } finally {
+      setIsUpdatingMarket(false)
+      navigate('/results')
+    }
   }
 
   const FIELDS = [
@@ -366,7 +437,7 @@ export default function ExtractionPage() {
   ]
 
   // Handle direct access without a submitted idea
-  if (!details) {
+  if (!analysisResult || !details) {
     return (
       <div className="section">
         <div className="container container--narrow">
@@ -422,6 +493,8 @@ export default function ExtractionPage() {
         <div className="container container--narrow">
 
           <StepBar current={1} />
+
+    
 
           {/* Idea name banner */}
 
@@ -500,9 +573,8 @@ export default function ExtractionPage() {
             </span>
 
             <span>
-              These details were extracted from your submitted
-              idea using the AI backend. Review and edit them
-              before continuing to market research.
+              Groq AI has analysed your submitted startup idea and extracted the problem, proposed solution, target audience and industry. 
+              Review the information before continuing.
             </span>
           </div>
 
@@ -600,12 +672,25 @@ export default function ExtractionPage() {
             }}
           >
             <button
-              onClick={() => navigate('/results')}
+              onClick={handleContinueToMarket}
+              disabled={isUpdatingMarket}
               className="btn btn--primary btn--lg"
               style={{ flex: 1 }}
             >
-              Continue to Market Research
-              <ArrowRight size={18} />
+              {isUpdatingMarket ? (
+                <>
+                  <span
+                    className="loading-spinner"
+                    style={{ width: 18, height: 18, borderWidth: 2 }}
+                  />
+                  Updating Market Analysis…
+                </>
+              ) : (
+                <>
+                  Continue to Market Research
+                  <ArrowRight size={18} />
+                </>
+              )}
             </button>
 
             <Link

@@ -1,5 +1,5 @@
 """
-Milestone 2 – Market Opportunity and Customer Segmentation Agent.
+Milestone 2 â€“ Market Opportunity and Customer Segmentation Agent.
 
 Independent agent interface designed for WorthIt AI's orchestration pipeline
 and compatible with sequential execution alongside the Competitor Discovery
@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+from urllib.parse import urlsplit, urlunsplit
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -282,8 +283,42 @@ def _build_insufficient_evidence_result(
     )
 
 
+
+from urllib.parse import urlsplit, urlunsplit
+
+
 def _canonical_url(url: Optional[str]) -> str:
-    return (url or "").strip().rstrip("/")
+    """Normalize URLs for reliable source matching without removing meaningful paths."""
+    if not url:
+        return ""
+
+    try:
+        parsed = urlsplit(url.strip())
+
+        scheme = parsed.scheme.lower()
+        netloc = parsed.netloc.lower()
+
+        # Treat HTTP and HTTPS as equivalent for source matching.
+        if scheme in {"http", "https"}:
+            scheme = "https"
+
+        # Remove the common www prefix.
+        if netloc.startswith("www."):
+            netloc = netloc[4:]
+
+        # Remove fragments, preserve query parameters and paths.
+        path = parsed.path.rstrip("/")
+
+        return urlunsplit((
+            scheme,
+            netloc,
+            path,
+            parsed.query,
+            "",
+        ))
+    except (ValueError, AttributeError):
+        return url.strip().rstrip("/")
+
 
 
 def _sanitize_metric_estimate(
@@ -541,11 +576,37 @@ RETRIEVED EXTERNAL SOURCES (prefer government, research org, academic, and reput
 CRITICAL GROUNDING & ANTI-HALLUCINATION RULES:
 1. Do NOT invent statistics, market sizes, CAGR percentages, pricing numbers, URLs, or source names.
 2. Every factual claim, trend, demand signal, and market size estimate MUST cite exact URLs present in RETRIEVED EXTERNAL SOURCES.
+
 3. For market_size (TAM, SAM, SOM):
-   - ONLY populate numerical `value` and `display_value` when the retrieved sources explicitly support a market size number or a transparent calculation grounded directly in retrieved figures.
-   - Include `source_title`, `source_url`, `source_date`, `currency`, `geographic_scope`, and `assumptions`.
-   - Do NOT treat a vague search snippet as a verified statistic.
-   - If reliable evidence is unavailable for TAM, SAM, or SOM, set that field to null. If none can be reliably quantified, set `tam: null`, `sam: null`, `som: null`, `currency: null`, `methodology: null`, `evidence_status: "insufficient_data"`, and explain why in `explanation`.
+
+   A. TAM (Total Addressable Market):
+   - Define TAM specifically for the product category and problem solved by this startup.
+   - Do NOT use the entire parent industry market unless the startup genuinely addresses that entire market.
+   - Prefer the most relevant product-category market figure from retrieved sources.
+   - Clearly state the geography, year, currency, and source.
+
+   B. SAM (Serviceable Available Market):
+   - Estimate only the portion of TAM that matches the startup's actual target customers, product scope, and intended geography.
+   - Use retrieved figures and transparent calculations only.
+   - Explain the filtering assumptions, such as target geography, customer type, or applicable use case.
+   - Do not invent market shares or customer counts.
+
+   C. SOM (Serviceable Obtainable Market):
+   - Estimate only the realistically obtainable portion of SAM.
+   - Use retrieved evidence about adoption, competition, customer acquisition, pricing, or market penetration.
+   - If a reliable calculation cannot be made from retrieved evidence, return null.
+   - Never assume an arbitrary percentage of SAM.
+
+   D. Evidence and calculations:
+   - Each numerical estimate must include source_title, source_url, source_date, currency, geographic_scope, and assumptions.
+   - source_url MUST exactly match a URL in RETRIEVED EXTERNAL SOURCES.
+   - Distinguish directly reported figures from calculated estimates.
+   - For calculated estimates, show the calculation and identify the retrieved figures used.
+   - Do not use the same broad industry statistic as TAM, SAM, and SOM.
+   - If evidence supports only TAM, populate TAM and leave SAM and SOM null.
+   - If no reliable estimate is possible, return null rather than fabricating a figure.
+   - Set evidence_status to "supported", "partial", or "insufficient_data" accurately.
+
 4. For customer_segments:
    - Identify 3 to 4 distinct, realistic customer segments specifically tailored to this startup idea (never generic filler).
    - Determine whether the idea is B2B, B2C, B2B2C, or Mixed, and populate `industry_and_org_size` for B2B segments and demographic/psychographic/behavioural details appropriately.

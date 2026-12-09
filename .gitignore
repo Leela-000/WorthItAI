@@ -1,12 +1,18 @@
-# Environment variables and secrets
+﻿# Environment variables and secrets
 .env
 .env.*
 !.env.example
+frontend/.env
+backend/.env
 
-# Python
+# Dependencies
+**/node_modules/
+**/venv/
+
+# Python generated files
 __pycache__/
+**/__pycache__/
 *.py[cod]
-venv/
 .pytest_cache/
 .coverage
 htmlcov/
@@ -16,13 +22,10 @@ htmlcov/
 *.sqlite
 *.sqlite3
 
-# Frontend dependencies
-node_modules/
-
 # Frontend build and cache
 .next/
 .vite/
-dist/
+**/dist/
 build/
 coverage/
 
@@ -31,6 +34,7 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
 # Temporary development files
 backend/test_json.py
 backend/routes/idea_routes_original.txt

@@ -9,6 +9,7 @@ import {
   validateQuickForm, validateGuidedForm,
   isFormValid, charCountStatus,
 } from '../data/validation'
+import { submitIdea } from '../Services/api'
 
 const STEPS = ['Describe Idea', 'Review Understanding', 'Market Research']
 
@@ -484,24 +485,21 @@ function GuidedForm({
 
 /* Main page */
 export default function SubmitPage() {
-
   const {
-    idea,
-    updateIdea,
-    mode,
-    setMode,
-    setAnalysisResult,
-    isSubmitting,
-    setIsSubmitting,
-    submitError,
-    setSubmitError,
-  } = useIdea()
-
+  idea,
+  updateIdea,
+  mode,
+  setMode,
+  setAnalysisResult,
+  isSubmitting,
+  setIsSubmitting,
+  submitError,
+  setSubmitError,
+} = useIdea()
   const navigate = useNavigate()
 
   const [errors, setErrors] = useState({})
   const [showExample, setShowExample] = useState(false)
-
   function handleChange(field, val) {
     updateIdea({ [field]: val })
 
@@ -526,80 +524,50 @@ export default function SubmitPage() {
     setErrors({})
   }
 
-  // Submit idea to FastAPI backend
-  async function handleSubmit(e) {
+  
 
-    e.preventDefault()
+async function handleSubmit(e) {
+  e.preventDefault()
 
-    const errs = mode === 'quick'
-      ? validateQuickForm(idea)
-      : validateGuidedForm(idea)
+  const errs = mode === 'quick'
+    ? validateQuickForm(idea)
+    : validateGuidedForm(idea)
 
-    setErrors(errs)
+  setErrors(errs)
 
-    if (!isFormValid(errs)) return
+  if (!isFormValid(errs)) return
 
-    // Prepare idea details for the backend
-    const ideaText = [
-      `Startup Name: ${idea.name}`,
-      `Industry: ${idea.industry}`,
-      `Description: ${idea.description}`,
-      `Problem: ${idea.problem}`,
-      `Solution: ${idea.solution}`,
-      `Target Audience: ${idea.audience}`,
-    ]
-      .filter(item => !item.endsWith(': '))
-      .join('\n')
+  const ideaText = [
+    idea.name && `Startup Name: ${idea.name}`,
+    idea.description && `Description: ${idea.description}`,
+    idea.industry && `Industry: ${idea.industry}`,
+    idea.problem && `Problem: ${idea.problem}`,
+    idea.solution && `Solution: ${idea.solution}`,
+    idea.audience && `Target Audience: ${idea.audience}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 
-    try {
+  setIsSubmitting(true)
+  setSubmitError('')
+  setAnalysisResult(null)
 
-      setIsSubmitting(true)
-      setSubmitError('')
-      setAnalysisResult(null)
+  try {
+    const result = await submitIdea(ideaText)
 
-      const response = await fetch(
-        'http://127.0.0.1:8000/api/ideas/submit',
-        {
-          method: 'POST',
-
-          headers: {
-            'Content-Type': 'application/json',
-          },
-
-          body: JSON.stringify({
-            idea_text: ideaText,
-          }),
-        }
-      )
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(
-          data.detail || 'Unable to analyse your idea.'
-        )
-      }
-
-      // Store actual backend response
-      setAnalysisResult(data)
-
-      // Navigate after successful analysis
-      navigate('/extraction')
-
-    } catch (error) {
-
-      console.error('Idea submission error:', error)
-
-      setSubmitError(
-        error.message || 'Something went wrong. Please try again.'
-      )
-
-    } finally {
-
-      setIsSubmitting(false)
-
-    }
+    setAnalysisResult(result)
+    navigate('/extraction')
+  } catch (error) {
+    console.error('Idea submission error:', error)
+    setSubmitError(
+      error.message || 'Something went wrong. Please try again.'
+    )
+  } finally {
+    setIsSubmitting(false)
   }
+}
+
+
 
   return (
     <>
@@ -699,38 +667,37 @@ export default function SubmitPage() {
           <div className="card" style={{ padding: '36px' }}>
 
             <form onSubmit={handleSubmit} noValidate>
-
-              {mode === 'quick' ? (
-
-                <QuickForm
-                  values={idea}
-                  errors={errors}
-                  onChange={handleChange}
-                  showExample={showExample}
-                  onToggleExample={() => setShowExample(s => !s)}
-                  onUseExample={handleUseExample}
-                />
-
-              ) : (
-
-                <GuidedForm
-                  values={idea}
-                  errors={errors}
-                  onChange={handleChange}
-                  showExample={showExample}
-                  onToggleExample={() => setShowExample(s => !s)}
-                  onUseExample={handleUseExample}
-                />
-
-              )}
-
-              <div style={{
-                marginTop: 32,
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12
-              }}>
-
+              {mode === 'quick'
+                ? (
+                  <QuickForm
+                    values={idea}
+                    errors={errors}
+                    onChange={handleChange}
+                    showExample={showExample}
+                    onToggleExample={() => setShowExample(s => !s)}
+                    onUseExample={handleUseExample}
+                  />
+                )
+                : (
+                  <GuidedForm
+                    values={idea}
+                    errors={errors}
+                    onChange={handleChange}
+                    showExample={showExample}
+                    onToggleExample={() => setShowExample(s => !s)}
+                    onUseExample={handleUseExample}
+                  />
+                )
+              }
+              
+              
+              {/* {submitError && (
+  <div className="sample-notice" style={{ marginTop: 20 }}>
+    <AlertCircle size={16} />
+    <span>{apiError}</span>
+  </div>
+)} */}
+              <div style={{ marginTop: 32, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <button
                   type="submit"
                   className="btn btn--primary btn--lg"

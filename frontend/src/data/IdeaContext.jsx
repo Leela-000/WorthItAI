@@ -1,3 +1,4 @@
+
 import { createContext, useContext, useState } from 'react'
 
 const IdeaContext = createContext(null)
@@ -31,20 +32,17 @@ const EMPTY_IDEA = {
 
 export function IdeaProvider({ children }) {
   const [idea, setIdea] = useState(EMPTY_IDEA)
-
   const [mode, setMode] = useState('quick')
-
-  // Stores the response received from the FastAPI backend
   const [analysisResult, setAnalysisResult] = useState(null)
-
-  // Tracks backend submission status
   const [isSubmitting, setIsSubmitting] = useState(false)
-
-  // Stores submission errors
   const [submitError, setSubmitError] = useState('')
 
   function updateIdea(fields) {
     setIdea(prev => ({ ...prev, ...fields }))
+  }
+
+  function updateAnalysisResult(patch) {
+    setAnalysisResult(prev => (prev ? { ...prev, ...patch } : prev))
   }
 
   function resetIdea() {
@@ -65,6 +63,7 @@ export function IdeaProvider({ children }) {
         setMode,
         analysisResult,
         setAnalysisResult,
+        updateAnalysisResult,
         isSubmitting,
         setIsSubmitting,
         submitError,

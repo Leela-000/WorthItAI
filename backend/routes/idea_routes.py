@@ -6,11 +6,13 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
+
 from models import (
     Idea,
     MarketOpportunityAnalysis,
     CompetitorAnalysis,
 )
+
 from schemas import (
     IdeaCreate,
     MarketOpportunityRequest,
@@ -32,7 +34,6 @@ from agents.competitor_agent import (
     CompetitorAnalysisError,
     analyze_competitors,
 )
-
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ def save_analysis(
     """
     Save Market Opportunity or Competitor Analysis.
 
-    Every successful execution creates a new record.
+    Every execution creates a new record.
     Existing records are never overwritten.
     """
 
@@ -193,6 +194,7 @@ def submit_idea(
 
     except Exception:
         db.rollback()
+
         logger.exception("Failed to save submitted startup idea.")
 
         raise HTTPException(
@@ -244,12 +246,14 @@ def submit_idea(
             "research_signals": [],
         }
 
+    # STEP 6: Prepare extracted details with original idea text
+
     extracted_with_text = {
         **extracted_details,
         "idea_text": idea.idea_text,
     }
 
-    # STEP 6: Market Opportunity Analysis
+    # STEP 7: Market Opportunity Analysis
 
     market_opportunity = None
     market_opportunity_status = "error"
@@ -325,7 +329,7 @@ def submit_idea(
             error=market_opportunity_error,
         )
 
-    # STEP 7: Competitor Analysis
+    # STEP 8: Competitor Discovery and Comparison
 
     competitor_analysis = None
     competitor_analysis_status = "error"
@@ -409,7 +413,7 @@ def submit_idea(
             error=competitor_analysis_error,
         )
 
-    # STEP 8: Return complete response
+    # STEP 9: Return complete response
 
     return {
         "message": "Idea submitted and analyzed successfully!",
@@ -499,10 +503,6 @@ def run_market_opportunity(
                 result=result_dict,
             )
 
-    # FIX: Return both schema fields.
-    # status is required by the response schema.
-    # market_opportunity_status maintains API compatibility.
-
     return MarketOpportunityResponse(
         message="Market opportunity analysis completed successfully!",
         idea_id=payload.idea_id,
@@ -564,9 +564,7 @@ def rerun_competitor_analysis(
 
     # STEP 4: Reuse available market research context
 
-    customer_segments = market_result.get(
-        "customer_segments"
-    )
+    customer_segments = market_result.get("customer_segments")
 
     recommended_target_segment = market_result.get(
         "recommended_target_segment"
@@ -723,7 +721,7 @@ def get_idea_by_id(
 
     competitor_payload = read_analysis_result(latest_competitor)
 
-    # STEP 4: Return complete idea and analysis history summary
+    # STEP 4: Return complete idea and analysis summary
 
     return {
         "message": "Idea retrieved successfully!",

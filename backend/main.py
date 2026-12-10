@@ -1,18 +1,22 @@
-
-from fastapi import FastAPI
+﻿from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from database import engine, Base
-import models
 from routes.idea_routes import router as idea_router
+
+# Create database tables
+Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="WorthIt AI")
 
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        "http://localhost:5174",
         "http://localhost:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5174",
     ],
     allow_origin_regex=r"https://worth-it-[a-z0-9]+-innovexa-06fc\.vercel\.app",
     allow_credentials=False,
@@ -20,25 +24,19 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Register API routes
 app.include_router(
     idea_router,
     prefix="/api/ideas",
     tags=["Ideas"]
 )
 
-# Create database tables
-Base.metadata.create_all(bind=engine)
-
 
 @app.get("/")
-def home():
-    return {
-        "message": "Welcome to WorthIt AI Backend!"
-    }
+def root():
+    return {"message": "WorthIt AI Backend is running"}
 
 
 @app.get("/api/health")
-def health():
-    return {
-        "status": "Backend is working successfully"
-    }
+def health_check():
+    return {"status": "Backend is working successfully"}

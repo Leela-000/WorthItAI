@@ -1,15 +1,11 @@
-# Environment variables and API keys
 .env
-
-# Python virtual environment
 venv/
-
-# Python cache files
 __pycache__/
-*.pyc
-
-# SQLite database
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
 *.db
-
-# IDE settings
+*.sqlite
+*.sqlite3
 .vscode/

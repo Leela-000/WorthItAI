@@ -13,6 +13,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5174",
         "http://localhost:5173",
+        "https://worth-it-ai.vercel.app",
     ],
     allow_origin_regex=r"https://worth-it-[a-z0-9]+-innovexa-06fc\.vercel\.app",
     allow_credentials=False,

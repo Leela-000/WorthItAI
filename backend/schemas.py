@@ -199,3 +199,79 @@ class MarketOpportunityResponse(BaseModel):
     market_opportunity_status: Literal["completed", "partial", "insufficient_data", "error"]
     market_opportunity: Optional[MarketOpportunityResult] = None
     error: Optional[str] = None
+
+
+
+
+# ---------------------------------------------------------------------------
+# Competitor Discovery & Comparison Agent
+# Independent of Market Opportunity schemas. Optional segment context is
+# accepted so the two agents can run sequentially without sharing internals.
+# ---------------------------------------------------------------------------
+
+class CompetitorPricing(BaseModel):
+    """Pricing statement kept only when a retrieved source supports it."""
+    summary: str = "Insufficient reliable pricing evidence in retrieved sources."
+    evidence_status: Literal["supported", "partial", "insufficient_data"] = "insufficient_data"
+    source_url: Optional[str] = None
+
+
+class CompetitorProfile(BaseModel):
+    name: str
+    website: Optional[str] = None
+    category: Literal["direct", "indirect", "substitute"] = "direct"
+    description: str
+    target_customers: str = ""
+    key_features: List[str] = Field(default_factory=list)
+    pricing: CompetitorPricing = Field(default_factory=CompetitorPricing)
+    strengths: List[str] = Field(default_factory=list)
+    weaknesses: List[str] = Field(default_factory=list)
+    differentiation_vs_idea: str = ""
+    evidence_sources: List[SourceReference] = Field(default_factory=list)
+
+
+class ComparisonCell(BaseModel):
+    competitor_name: str
+    value: str
+
+
+class ComparisonRow(BaseModel):
+    dimension: str
+    cells: List[ComparisonCell] = Field(default_factory=list)
+
+
+class CompetitorRecommendation(BaseModel):
+    title: str
+    action: str
+    priority: Literal["High", "Medium", "Low"] = "Medium"
+
+
+class CompetitorAnalysisResult(BaseModel):
+    """Structured output contract for the Competitor Discovery & Comparison Agent."""
+    status: Literal["completed", "partial", "insufficient_data"] = "completed"
+    competitors: List[CompetitorProfile] = Field(default_factory=list)
+    comparison_dimensions: List[str] = Field(default_factory=list)
+    comparison_rows: List[ComparisonRow] = Field(default_factory=list)
+    competitive_gaps: List[str] = Field(default_factory=list)
+    threats: List[str] = Field(default_factory=list)
+    recommendations: List[CompetitorRecommendation] = Field(default_factory=list)
+    sources: List[ResearchSource] = Field(default_factory=list)
+    limitations: List[str] = Field(default_factory=list)
+    research_queries_used: List[str] = Field(default_factory=list)
+
+
+class CompetitorAnalysisRequest(BaseModel):
+    idea_id: Optional[int] = None
+    extracted_details: ExtractedIdeaInput
+    customer_segments: Optional[List[CustomerSegment]] = None
+    recommended_target_segment: Optional[RecommendedTargetSegment] = None
+    existing_sources: Optional[List[dict]] = None
+    existing_web_results: Optional[List[dict]] = None
+
+
+class CompetitorAnalysisResponse(BaseModel):
+    message: str
+    idea_id: Optional[int] = None
+    competitor_analysis_status: Literal["completed", "partial", "insufficient_data", "error"]
+    competitor_analysis: Optional[CompetitorAnalysisResult] = None
+    error: Optional[str] = None

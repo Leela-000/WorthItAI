@@ -1,11 +1,19 @@
 import json
 import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from models import Idea, MarketOpportunityAnalysis
-from schemas import IdeaCreate, MarketOpportunityRequest, MarketOpportunityResponse
+
+from schemas import (
+    CompetitorAnalysisRequest,
+    CompetitorAnalysisResponse,
+    IdeaCreate,
+    MarketOpportunityRequest,
+    MarketOpportunityResponse,
+)
 
 from agents.idea_extraction import extract_idea
 from agents.web_search import search_web
@@ -15,6 +23,12 @@ from agents.market_opportunity import (
     MarketAnalysisGenerationError,
     MarketResearchUnavailableError,
     analyze_market_opportunity,
+)
+from agents.competitor_analysis import (
+    CompetitorAnalysisGenerationError,
+    CompetitorResearchUnavailableError,
+    InvalidCompetitorInputError,
+    analyze_competitors,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,6 +52,7 @@ def _persist_market_opportunity(
 ) -> None:
     if not idea_id:
         return
+
     try:
         record = MarketOpportunityAnalysis(
             idea_id=idea_id,
@@ -49,22 +64,23 @@ def _persist_market_opportunity(
         db.commit()
     except Exception as exc:
         db.rollback()
-        logger.warning("Failed to persist market opportunity record (%s)", type(exc).__name__)
+        logger.warning(
+            "Failed to persist market opportunity record (%s)",
+            type(exc).__name__,
+        )
 
 
 # API 1: Submit a startup idea
 @router.post("/submit")
 def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
-
     # Step 1: Extract idea details using Groq
     try:
         extracted_details = extract_idea(idea.idea_text)
-
-    except Exception as e:
-        logger.error("Groq Idea Extraction Error (%s)", type(e).__name__)
+    except Exception as exc:
+        logger.error("Groq Idea Extraction Error (%s)", type(exc).__name__)
         raise HTTPException(
             status_code=502,
-            detail="AI idea extraction failed. Please check your Groq API configuration."
+            detail="AI idea extraction failed. Please check your Groq API configuration.",
         )
 
     # Step 2: Save idea details in database
@@ -75,7 +91,7 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
         problem=extracted_details.get("problem"),
         solution=extracted_details.get("solution"),
         target_audience=extracted_details.get("target_audience"),
-        summary=extracted_details.get("summary")
+        summary=extracted_details.get("summary"),
     )
 
     db.add(new_idea)
@@ -95,23 +111,18 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
     # Step 4: Search the web using Tavily
     web_results = search_web(search_query)
 
-    # Step 5: Analyze market using Milestone 1 Groq summary (preserved for compatibility)
+    # Step 5: Analyze market using Milestone 1 summary
     try:
-        market_analysis = analyze_market(
-            extracted_details,
-            web_results
-        )
-
-    except Exception as e:
-        logger.warning("Milestone 1 Market Analysis Error (%s)", type(e).__name__)
-
+        market_analysis = analyze_market(extracted_details, web_results)
+    except Exception as exc:
+        logger.warning("Milestone 1 Market Analysis Error (%s)", type(exc).__name__)
         market_analysis = {
             "market_insights": [],
             "existing_solutions": [],
-            "research_signals": []
+            "research_signals": [],
         }
 
-    # Step 6: Milestone 2 - Market Opportunity and Customer Segmentation Agent
+    # Step 6: Market Opportunity and Customer Segmentation Agent
     market_opportunity = None
     market_opportunity_status = "error"
     market_opportunity_error = None
@@ -126,35 +137,24 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
             extracted_details=extracted_with_text,
             existing_web_results=web_results,
         )
+
         market_opportunity = mo_result.model_dump()
         market_opportunity_status = mo_result.status
+
         _persist_market_opportunity(
             db=db,
             idea_id=new_idea.id,
             status=market_opportunity_status,
             result_dict=market_opportunity,
         )
+
     except InvalidIdeaInputError as exc:
         market_opportunity_error = str(exc)
-        logger.warning("Market opportunity skipped due to incomplete extracted idea: %s", exc)
-        _persist_market_opportunity(
-            db=db,
-            idea_id=new_idea.id,
-            status="error",
-            error_message=market_opportunity_error,
+        logger.warning(
+            "Market opportunity skipped due to incomplete extracted idea: %s",
+            exc,
         )
-    except (MarketResearchUnavailableError, MarketAnalysisGenerationError) as exc:
-        market_opportunity_error = str(exc)
-        logger.error("Market opportunity agent error: %s", exc)
-        _persist_market_opportunity(
-            db=db,
-            idea_id=new_idea.id,
-            status="error",
-            error_message=market_opportunity_error,
-        )
-    except Exception as exc:
-        market_opportunity_error = "Market opportunity analysis encountered an unexpected error."
-        logger.error("Unexpected market opportunity failure (%s)", type(exc).__name__)
+
         _persist_market_opportunity(
             db=db,
             idea_id=new_idea.id,
@@ -162,7 +162,84 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
             error_message=market_opportunity_error,
         )
 
-    # Step 7: Return complete response
+    except (
+        MarketResearchUnavailableError,
+        MarketAnalysisGenerationError,
+    ) as exc:
+        market_opportunity_error = str(exc)
+        logger.error("Market opportunity agent error: %s", exc)
+
+        _persist_market_opportunity(
+            db=db,
+            idea_id=new_idea.id,
+            status="error",
+            error_message=market_opportunity_error,
+        )
+
+    except Exception as exc:
+        market_opportunity_error = (
+            "Market opportunity analysis encountered an unexpected error."
+        )
+        logger.error(
+            "Unexpected market opportunity failure (%s)",
+            type(exc).__name__,
+        )
+
+        _persist_market_opportunity(
+            db=db,
+            idea_id=new_idea.id,
+            status="error",
+            error_message=market_opportunity_error,
+        )
+
+    # Step 7: Competitor Analysis Agent
+    # Its failure does not fail the entire idea submission.
+    competitor_analysis = None
+    competitor_analysis_status = "error"
+    competitor_analysis_error = None
+
+    segment_context = (
+        market_opportunity if isinstance(market_opportunity, dict) else {}
+    )
+
+    try:
+        competitor_result = analyze_competitors(
+            extracted_details=extracted_with_text,
+            customer_segments=segment_context.get("customer_segments"),
+            recommended_target_segment=segment_context.get(
+                "recommended_target_segment"
+            ),
+            existing_sources=segment_context.get("sources"),
+            existing_web_results=web_results,
+        )
+
+        competitor_analysis = competitor_result.model_dump()
+        competitor_analysis_status = competitor_result.status
+
+    except InvalidCompetitorInputError as exc:
+        competitor_analysis_error = str(exc)
+        logger.warning(
+            "Competitor analysis skipped due to incomplete extracted idea: %s",
+            exc,
+        )
+
+    except (
+        CompetitorResearchUnavailableError,
+        CompetitorAnalysisGenerationError,
+    ) as exc:
+        competitor_analysis_error = str(exc)
+        logger.error("Competitor analysis agent error: %s", exc)
+
+    except Exception as exc:
+        competitor_analysis_error = (
+            "Competitor analysis encountered an unexpected error."
+        )
+        logger.error(
+            "Unexpected competitor analysis failure (%s)",
+            type(exc).__name__,
+        )
+
+    # Step 8: Return complete response
     return {
         "message": "Idea submitted and analyzed successfully!",
         "idea_id": new_idea.id,
@@ -172,11 +249,17 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
         "market_opportunity": market_opportunity,
         "market_opportunity_status": market_opportunity_status,
         "market_opportunity_error": market_opportunity_error,
+        "competitor_analysis": competitor_analysis,
+        "competitor_analysis_status": competitor_analysis_status,
+        "competitor_analysis_error": competitor_analysis_error,
     }
 
 
-# API 1b: Run or re-run Market Opportunity & Customer Segmentation independently
-@router.post("/market-opportunity", response_model=MarketOpportunityResponse)
+# API 1b: Run or re-run Market Opportunity independently
+@router.post(
+    "/market-opportunity",
+    response_model=MarketOpportunityResponse,
+)
 def run_market_opportunity(
     payload: MarketOpportunityRequest,
     db: Session = Depends(get_db),
@@ -186,9 +269,14 @@ def run_market_opportunity(
             extracted_details=payload.extracted_details,
             existing_web_results=payload.existing_web_results,
         )
+
     except InvalidIdeaInputError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    except (MarketResearchUnavailableError, MarketAnalysisGenerationError) as exc:
+
+    except (
+        MarketResearchUnavailableError,
+        MarketAnalysisGenerationError,
+    ) as exc:
         _persist_market_opportunity(
             db=db,
             idea_id=payload.idea_id,
@@ -196,16 +284,26 @@ def run_market_opportunity(
             error_message=str(exc),
         )
         raise HTTPException(status_code=502, detail=str(exc))
+
     except Exception as exc:
-        logger.error("Unexpected market-opportunity endpoint failure (%s)", type(exc).__name__)
+        logger.error(
+            "Unexpected market-opportunity endpoint failure (%s)",
+            type(exc).__name__,
+        )
         raise HTTPException(
             status_code=502,
             detail="Market opportunity analysis failed unexpectedly.",
         )
 
     result_dict = mo_result.model_dump()
+
     if payload.idea_id:
-        idea_exists = db.query(Idea.id).filter(Idea.id == payload.idea_id).first()
+        idea_exists = (
+            db.query(Idea.id)
+            .filter(Idea.id == payload.idea_id)
+            .first()
+        )
+
         if idea_exists:
             _persist_market_opportunity(
                 db=db,
@@ -223,10 +321,53 @@ def run_market_opportunity(
     )
 
 
+# API 1c: Run competitor analysis independently
+# Keep this endpoint before GET /{idea_id}.
+@router.post(
+    "/competitor-analysis",
+    response_model=CompetitorAnalysisResponse,
+)
+def run_competitor_analysis(payload: CompetitorAnalysisRequest):
+    try:
+        competitor_result = analyze_competitors(
+            extracted_details=payload.extracted_details,
+            customer_segments=payload.customer_segments,
+            recommended_target_segment=payload.recommended_target_segment,
+            existing_sources=payload.existing_sources,
+            existing_web_results=payload.existing_web_results,
+        )
+
+    except InvalidCompetitorInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    except (
+        CompetitorResearchUnavailableError,
+        CompetitorAnalysisGenerationError,
+    ) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    except Exception as exc:
+        logger.error(
+            "Unexpected competitor-analysis endpoint failure (%s)",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="Competitor analysis failed unexpectedly.",
+        )
+
+    return CompetitorAnalysisResponse(
+        message="Competitor analysis completed successfully!",
+        idea_id=payload.idea_id,
+        competitor_analysis_status=competitor_result.status,
+        competitor_analysis=competitor_result,
+        error=None,
+    )
+
+
 # API 2: Retrieve all submitted ideas
 @router.get("/")
 def get_all_ideas(db: Session = Depends(get_db)):
-
     ideas = db.query(Idea).order_by(Idea.id.desc()).all()
 
     return {
@@ -242,23 +383,25 @@ def get_all_ideas(db: Session = Depends(get_db)):
                 "solution": idea.solution,
                 "target_audience": idea.target_audience,
                 "summary": idea.summary,
-                "created_at": idea.created_at
+                "created_at": idea.created_at,
             }
             for idea in ideas
-        ]
+        ],
     }
 
 
 # API 3: Retrieve a single idea using its ID
 @router.get("/{idea_id}")
-def get_idea_by_id(idea_id: int, db: Session = Depends(get_db)):
-
+def get_idea_by_id(
+    idea_id: int,
+    db: Session = Depends(get_db),
+):
     idea = db.query(Idea).filter(Idea.id == idea_id).first()
 
     if not idea:
         raise HTTPException(
             status_code=404,
-            detail="Idea not found!"
+            detail="Idea not found!",
         )
 
     latest_mo = (
@@ -269,6 +412,7 @@ def get_idea_by_id(idea_id: int, db: Session = Depends(get_db)):
     )
 
     mo_payload = None
+
     if latest_mo and latest_mo.result_json:
         try:
             mo_payload = json.loads(latest_mo.result_json)
@@ -286,9 +430,13 @@ def get_idea_by_id(idea_id: int, db: Session = Depends(get_db)):
             "solution": idea.solution,
             "target_audience": idea.target_audience,
             "summary": idea.summary,
-            "created_at": idea.created_at
+            "created_at": idea.created_at,
         },
         "market_opportunity": mo_payload,
-        "market_opportunity_status": latest_mo.status if latest_mo else None,
-        "market_opportunity_error": latest_mo.error_message if latest_mo else None,
+        "market_opportunity_status": (
+            latest_mo.status if latest_mo else None
+        ),
+        "market_opportunity_error": (
+            latest_mo.error_message if latest_mo else None
+        ),
     }

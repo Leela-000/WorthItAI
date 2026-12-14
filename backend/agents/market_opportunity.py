@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+from urllib.parse import urlsplit, urlunsplit
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 

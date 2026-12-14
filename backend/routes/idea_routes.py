@@ -2,14 +2,18 @@ import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
-from models import Idea, MarketOpportunityAnalysis
+
+from models import (
+    Idea,
+    MarketOpportunityAnalysis,
+    CompetitorAnalysis,
+)
 
 from schemas import (
-    CompetitorAnalysisRequest,
-    CompetitorAnalysisResponse,
     IdeaCreate,
     MarketOpportunityRequest,
     MarketOpportunityResponse,
@@ -18,6 +22,7 @@ from schemas import (
 from agents.idea_extraction import extract_idea
 from agents.web_search import search_web
 from agents.market_analysis import analyze_market
+
 from agents.market_opportunity import (
     InvalidIdeaInputError,
     MarketAnalysisGenerationError,
@@ -31,21 +36,38 @@ from agents.competitor_analysis import (
     analyze_competitors,
 )
 
+from agents.competitor_agent import (
+    CompetitorAnalysisError,
+    analyze_competitors,
+)
+
 logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 
+# ============================================================
+# DATABASE DEPENDENCY
+# ============================================================
+
 def get_db():
     db = SessionLocal()
+
     try:
         yield db
+
     finally:
         db.close()
 
 
-def _persist_market_opportunity(
+# ============================================================
+# DATABASE PERSISTENCE HELPER
+# ============================================================
+
+def save_analysis(
     db: Session,
-    idea_id: int | None,
+    model,
+    idea_id: int,
     status: str,
     result_dict: dict | None = None,
     error_message: str | None = None,
@@ -54,14 +76,25 @@ def _persist_market_opportunity(
         return
 
     try:
-        record = MarketOpportunityAnalysis(
+        encoded_result = (
+            json.dumps(jsonable_encoder(result))
+            if result is not None
+            else None
+        )
+
+        record = model(
             idea_id=idea_id,
             status=status,
-            result_json=json.dumps(result_dict) if result_dict is not None else None,
-            error_message=error_message,
+            result_json=encoded_result,
+            error_message=error,
         )
+
         db.add(record)
         db.commit()
+        db.refresh(record)
+
+        return True
+
     except Exception as exc:
         db.rollback()
         logger.warning(
@@ -69,8 +102,53 @@ def _persist_market_opportunity(
             type(exc).__name__,
         )
 
+        logger.exception(
+            "Analysis persistence failed for %s: %s",
+            model.__name__,
+            type(exc).__name__,
+        )
 
-# API 1: Submit a startup idea
+        if raise_on_error:
+            raise
+
+        return False
+
+
+# ============================================================
+# READ LATEST SAVED ANALYSIS
+# ============================================================
+
+def read_analysis_result(record):
+
+    if not record or not record.result_json:
+        return None
+
+    try:
+        return json.loads(record.result_json)
+
+    except (json.JSONDecodeError, TypeError):
+        logger.warning(
+            "Invalid saved analysis JSON. Record ID: %s",
+            record.id,
+        )
+
+        return None
+
+
+def get_latest_analysis(db, model, idea_id: int):
+
+    return (
+        db.query(model)
+        .filter(model.idea_id == idea_id)
+        .order_by(model.id.desc())
+        .first()
+    )
+
+
+# ============================================================
+# API 1: SUBMIT STARTUP IDEA
+# ============================================================
+
 @router.post("/submit")
 def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
     # Step 1: Extract idea details using Groq
@@ -83,7 +161,8 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
             detail="AI idea extraction failed. Please check your Groq API configuration.",
         )
 
-    # Step 2: Save idea details in database
+    # STEP 2: Save startup idea
+
     new_idea = Idea(
         idea_text=idea.idea_text,
         startup_name=extracted_details.get("startup_name"),
@@ -94,11 +173,23 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
         summary=extracted_details.get("summary"),
     )
 
-    db.add(new_idea)
-    db.commit()
-    db.refresh(new_idea)
+    try:
+        db.add(new_idea)
+        db.commit()
+        db.refresh(new_idea)
 
-    # Step 3: Prepare Tavily search query
+    except Exception:
+        db.rollback()
+
+        logger.exception("Failed to save submitted startup idea.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to save startup idea.",
+        )
+
+    # STEP 3: Prepare research query
+
     search_query = f"""
     Find similar startups, competitors and existing solutions.
 
@@ -108,8 +199,20 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
     Target Audience: {extracted_details.get("target_audience")}
     """
 
-    # Step 4: Search the web using Tavily
-    web_results = search_web(search_query)
+    # STEP 4: Tavily web search
+
+    try:
+        web_results = search_web(search_query)
+
+    except Exception as exc:
+        logger.exception(
+            "Initial web search failed: %s",
+            type(exc).__name__,
+        )
+
+        web_results = []
+
+    # STEP 5: Milestone 1 market analysis
 
     # Step 5: Analyze market using Milestone 1 summary
     try:
@@ -132,6 +235,12 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
         "idea_text": idea.idea_text,
     }
 
+    # STEP 7: Market Opportunity Analysis
+
+    market_opportunity = None
+    market_opportunity_status = "error"
+    market_opportunity_error = None
+
     try:
         mo_result = analyze_market_opportunity(
             extracted_details=extracted_with_text,
@@ -143,9 +252,10 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
 
         _persist_market_opportunity(
             db=db,
+            model=MarketOpportunityAnalysis,
             idea_id=new_idea.id,
             status=market_opportunity_status,
-            result_dict=market_opportunity,
+            result=market_opportunity,
         )
 
     except InvalidIdeaInputError as exc:
@@ -157,9 +267,10 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
 
         _persist_market_opportunity(
             db=db,
+            model=MarketOpportunityAnalysis,
             idea_id=new_idea.id,
             status="error",
-            error_message=market_opportunity_error,
+            error=market_opportunity_error,
         )
 
     except (
@@ -171,9 +282,28 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
 
         _persist_market_opportunity(
             db=db,
+            model=CompetitorAnalysis,
+            idea_id=new_idea.id,
+            status=competitor_analysis_status,
+            result=competitor_analysis,
+            error=competitor_analysis_error,
+        )
+
+    except CompetitorAnalysisError as exc:
+        competitor_analysis_error = str(exc)
+        competitor_analysis_status = "error"
+
+        logger.error(
+            "Competitor analysis failed: %s",
+            exc,
+        )
+
+        save_analysis(
+            db=db,
+            model=CompetitorAnalysis,
             idea_id=new_idea.id,
             status="error",
-            error_message=market_opportunity_error,
+            error=competitor_analysis_error,
         )
 
     except Exception as exc:
@@ -187,9 +317,10 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
 
         _persist_market_opportunity(
             db=db,
+            model=CompetitorAnalysis,
             idea_id=new_idea.id,
             status="error",
-            error_message=market_opportunity_error,
+            error=competitor_analysis_error,
         )
 
     # Step 7: Competitor Analysis Agent
@@ -264,6 +395,7 @@ def run_market_opportunity(
     payload: MarketOpportunityRequest,
     db: Session = Depends(get_db),
 ):
+
     try:
         mo_result = analyze_market_opportunity(
             extracted_details=payload.extracted_details,
@@ -305,16 +437,18 @@ def run_market_opportunity(
         )
 
         if idea_exists:
-            _persist_market_opportunity(
+            save_analysis(
                 db=db,
+                model=MarketOpportunityAnalysis,
                 idea_id=payload.idea_id,
                 status=mo_result.status,
-                result_dict=result_dict,
+                result=result_dict,
             )
 
     return MarketOpportunityResponse(
         message="Market opportunity analysis completed successfully!",
         idea_id=payload.idea_id,
+        status=mo_result.status,
         market_opportunity_status=mo_result.status,
         market_opportunity=mo_result,
         error=None,
@@ -390,7 +524,10 @@ def get_all_ideas(db: Session = Depends(get_db)):
     }
 
 
-# API 3: Retrieve a single idea using its ID
+# ============================================================
+# API 5: RETRIEVE ONE IDEA WITH LATEST ANALYSES
+# ============================================================
+
 @router.get("/{idea_id}")
 def get_idea_by_id(
     idea_id: int,
@@ -404,11 +541,12 @@ def get_idea_by_id(
             detail="Idea not found!",
         )
 
-    latest_mo = (
-        db.query(MarketOpportunityAnalysis)
-        .filter(MarketOpportunityAnalysis.idea_id == idea_id)
-        .order_by(MarketOpportunityAnalysis.id.desc())
-        .first()
+    # STEP 2: Retrieve latest Market Opportunity analysis
+
+    latest_market = get_latest_analysis(
+        db,
+        MarketOpportunityAnalysis,
+        idea_id,
     )
 
     mo_payload = None
@@ -421,6 +559,7 @@ def get_idea_by_id(
 
     return {
         "message": "Idea retrieved successfully!",
+
         "idea": {
             "id": idea.id,
             "idea_text": idea.idea_text,

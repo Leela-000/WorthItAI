@@ -58,3 +58,32 @@ export async function runMarketOpportunity({
 
   return data;
 }
+export async function runCompetitorAnalysis(ideaId) {
+  if (!API_BASE_URL) {
+    throw new Error("Backend API URL is not configured.");
+  }
+
+  if (!ideaId) {
+    throw new Error("Idea ID is required for competitor analysis.");
+  }
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/ideas/${ideaId}/competitor-analysis`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+    }
+  );
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      data.detail || "Competitor analysis failed."
+    );
+  }
+
+  return data;
+}

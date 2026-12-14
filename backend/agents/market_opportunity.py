@@ -576,8 +576,7 @@ RETRIEVED EXTERNAL SOURCES (prefer government, research org, academic, and reput
 CRITICAL GROUNDING & ANTI-HALLUCINATION RULES:
 1. Do NOT invent statistics, market sizes, CAGR percentages, pricing numbers, URLs, or source names.
 2. Every factual claim, trend, demand signal, and market size estimate MUST cite exact URLs present in RETRIEVED EXTERNAL SOURCES.
-
-3. For market_size (TAM, SAM, SOM):
+ 3. For market_size (TAM, SAM, SOM):
 
    A. TAM (Total Addressable Market):
    - Define TAM specifically for the product category and problem solved by this startup.
@@ -598,15 +597,18 @@ CRITICAL GROUNDING & ANTI-HALLUCINATION RULES:
    - Never assume an arbitrary percentage of SAM.
 
    D. Evidence and calculations:
+   - ONLY populate numerical value and display_value when retrieved sources explicitly support a market size number or a transparent calculation grounded directly in retrieved figures.
    - Each numerical estimate must include source_title, source_url, source_date, currency, geographic_scope, and assumptions.
    - source_url MUST exactly match a URL in RETRIEVED EXTERNAL SOURCES.
+   - Do NOT treat a vague search snippet as a verified statistic.
    - Distinguish directly reported figures from calculated estimates.
    - For calculated estimates, show the calculation and identify the retrieved figures used.
    - Do not use the same broad industry statistic as TAM, SAM, and SOM.
    - If evidence supports only TAM, populate TAM and leave SAM and SOM null.
-   - If no reliable estimate is possible, return null rather than fabricating a figure.
-   - Set evidence_status to "supported", "partial", or "insufficient_data" accurately.
-
+   - If reliable evidence is unavailable for TAM, SAM, or SOM, set that field to null.
+   - If none can be reliably quantified, set tam, sam, som, currency, and methodology to null, set evidence_status to insufficient_data, and explain why in explanation.
+   - Set evidence_status to supported, partial, or insufficient_data accurately.
+   - Never fabricate a numerical estimate.
 4. For customer_segments:
    - Identify 3 to 4 distinct, realistic customer segments specifically tailored to this startup idea (never generic filler).
    - Determine whether the idea is B2B, B2C, B2B2C, or Mixed, and populate `industry_and_org_size` for B2B segments and demographic/psychographic/behavioural details appropriately.
@@ -708,3 +710,54 @@ def analyze_market_opportunity(
         research_limitations=research_limitations,
         is_partial=is_partial,
     )
+
+
+
+
+def test_market_size_validates_tam_sam_som_independently():
+    payload = _valid_b2c_payload()
+
+    payload["market_size"]["sam"] = {
+        "value": 45.0,
+        "display_value": "$45B",
+        "unit": "USD billions",
+        "currency": "USD",
+        "year": "2025",
+        "geographic_scope": "North America",
+        "source_title": "U.S. Department of Education Digital Learning Survey",
+        "source_url": "https://www.ed.gov/digital-learning-survey",
+        "source_date": "2025-01-15",
+        "assumptions": "Segment estimate supported by the cited source.",
+        "evidence_status": "supported",
+    }
+
+    payload["market_size"]["som"] = {
+        "value": 2.0,
+        "display_value": "$2B",
+        "unit": "USD billions",
+        "currency": "USD",
+        "year": "2025",
+        "geographic_scope": "North America",
+        "source_title": "Unverified SOM Report",
+        "source_url": "https://fake.example.com/som",
+        "source_date": "2025-01-01",
+        "assumptions": "Unverified estimate.",
+        "evidence_status": "supported",
+    }
+
+    result = analyze_market_opportunity(
+        extracted_details={
+            "industry": "Education & Learning",
+            "problem": "Students struggle with unstructured study.",
+            "solution": "AI study planner.",
+            "target_audience": "College students",
+        },
+        search_fn=lambda q, **kw: _sample_sources(),
+        llm_client=_make_fake_groq_client(payload),
+    )
+
+    assert result.market_size.tam is not None
+    assert result.market_size.sam is not None
+    assert result.market_size.som is None
+    assert result.market_size.evidence_status == "partial"
+    assert any("SOM" in item for item in result.limitations)

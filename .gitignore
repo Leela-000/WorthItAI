@@ -1,4 +1,4 @@
-﻿# Environment variables
+﻿# Environment variables and secrets
 .env
 .env.*
 !.env.example
@@ -7,22 +7,35 @@ backend/.env
 
 # Dependencies
 **/node_modules/
-
-# Build output
-**/dist/
+**/venv/
 
 # Python generated files
-**/venv/
+__pycache__/
 **/__pycache__/
 *.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
 
 # Database files
-**/*.db
+*.db
+*.sqlite
+*.sqlite3
 
-# IDE files
+# Frontend build and cache
+.next/
+.vite/
+**/dist/
+build/
+coverage/
+
+# IDE and operating system files
 .vscode/
 .idea/
-
-# OS files
 .DS_Store
 Thumbs.db
+
+# Temporary development files
+backend/test_json.py
+backend/routes/idea_routes_original.txt
+backend/routes/varun_routes_backup.txt

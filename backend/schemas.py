@@ -275,3 +275,71 @@ class CompetitorAnalysisResponse(BaseModel):
     competitor_analysis_status: Literal["completed", "partial", "insufficient_data", "error"]
     competitor_analysis: Optional[CompetitorAnalysisResult] = None
     error: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# SWOT & Risk Analysis Agent
+# Independent of the Market Opportunity and Competitor Analysis schemas.
+# Those results are accepted as upstream context; they are not redefined here.
+# ---------------------------------------------------------------------------
+
+class SwotFinding(BaseModel):
+    """One grounded SWOT statement."""
+    finding: str
+    explanation: str
+    evidence_sources: List[SourceReference] = Field(default_factory=list)
+
+
+class SwotRisk(BaseModel):
+    """One grounded risk and a mitigation that does not introduce new facts."""
+    risk: str
+    category: Literal[
+        "market",
+        "competitive",
+        "financial",
+        "operational",
+        "technical",
+        "regulatory",
+        "execution",
+    ] = "operational"
+    likelihood: Literal["High", "Medium", "Low"] = "Medium"
+    impact: Literal["High", "Medium", "Low"] = "Medium"
+    severity: Literal["High", "Medium", "Low"] = "Medium"
+    mitigation: str = "No source-backed mitigation was identified."
+    evidence_sources: List[SourceReference] = Field(default_factory=list)
+
+
+class SwotRecommendation(BaseModel):
+    title: str
+    action: str
+    priority: Literal["High", "Medium", "Low"] = "Medium"
+
+
+class SwotRiskAnalysisResult(BaseModel):
+    """Structured output contract for the SWOT & Risk Analysis Agent."""
+    status: Literal["completed", "partial", "insufficient_data"] = "completed"
+    strengths: List[SwotFinding] = Field(default_factory=list)
+    weaknesses: List[SwotFinding] = Field(default_factory=list)
+    opportunities: List[SwotFinding] = Field(default_factory=list)
+    threats: List[SwotFinding] = Field(default_factory=list)
+    risks: List[SwotRisk] = Field(default_factory=list)
+    recommendations: List[SwotRecommendation] = Field(default_factory=list)
+    sources: List[ResearchSource] = Field(default_factory=list)
+    limitations: List[str] = Field(default_factory=list)
+
+
+class SwotRiskAnalysisRequest(BaseModel):
+    idea_id: Optional[int] = None
+    extracted_details: ExtractedIdeaInput
+    market_opportunity: Optional[MarketOpportunityResult] = None
+    competitor_analysis: Optional[CompetitorAnalysisResult] = None
+    existing_sources: Optional[List[dict]] = None
+    existing_web_results: Optional[List[dict]] = None
+
+
+class SwotRiskAnalysisResponse(BaseModel):
+    message: str
+    idea_id: Optional[int] = None
+    swot_risk_analysis_status: Literal["completed", "partial", "insufficient_data", "error"]
+    swot_risk_analysis: Optional[SwotRiskAnalysisResult] = None
+    error: Optional[str] = None

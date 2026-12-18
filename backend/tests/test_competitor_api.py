@@ -14,7 +14,11 @@ from database import Base  # noqa: E402
 from main import app  # noqa: E402
 from routes import idea_routes  # noqa: E402
 import models  # noqa: E402
-from schemas import CompetitorAnalysisRequest, CompetitorAnalysisResult  # noqa: E402
+from schemas import (  # noqa: E402
+    CompetitorAnalysisRequest,
+    CompetitorAnalysisResult,
+    SwotRiskAnalysisResult,
+)
 from agents.competitor_analysis import (  # noqa: E402
     CompetitorAnalysisGenerationError,
     CompetitorResearchUnavailableError,
@@ -86,6 +90,11 @@ def _stub_submit_dependencies(monkeypatch, market_opportunity_result, competitor
         lambda **kwargs: market_opportunity_result,
     )
     monkeypatch.setattr(idea_routes, "analyze_competitors", competitor_fn)
+    monkeypatch.setattr(
+        idea_routes,
+        "analyze_swot_risk",
+        lambda **kwargs: SwotRiskAnalysisResult(status="completed"),
+    )
 
 
 def test_competitor_route_is_registered_before_idea_lookup():

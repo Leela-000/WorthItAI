@@ -11,18 +11,25 @@ import {
   ExternalLink,
   Globe,
   Layers,
+  LayoutGrid,
   Lightbulb,
+  ListChecks,
   RefreshCw,
   Search,
+  Shield,
   ShieldAlert,
+  Sparkles,
   Target,
+  ThumbsDown,
+  ThumbsUp,
   TrendingUp,
   Users,
 } from 'lucide-react'
 
 import { useIdea } from '../data/IdeaContext'
-import { runMarketOpportunity } from '../Services/api'
+import { runMarketOpportunity, runSwotRiskAnalysis } from '../Services/api'
 import MarketOpportunitySection from '../components/MarketOpportunitySection'
+import SwotRiskSection from '../components/SwotRiskSection'
 
 const NAV_SECTIONS = [
   { id: 'idea-overview', label: 'Startup Idea Overview', icon: Lightbulb },
@@ -36,13 +43,45 @@ const NAV_SECTIONS = [
   { id: 'mo-entry', label: 'Opportunities & Barriers', icon: ShieldAlert },
   { id: 'mo-recommendations', label: 'Recommendations', icon: Target },
   { id: 'mo-sources', label: 'Research Sources', icon: BookOpen },
+  { id: 'swot-analysis', label: 'SWOT Analysis', icon: LayoutGrid },
+  { id: 'swot-strengths', label: 'Strengths', icon: ThumbsUp },
+  { id: 'swot-weaknesses', label: 'Weaknesses', icon: ThumbsDown },
+  { id: 'swot-opportunities', label: 'Opportunities', icon: Sparkles },
+  { id: 'swot-threats', label: 'Threats', icon: AlertTriangle },
+  { id: 'swot-risks', label: 'Risk Analysis', icon: Shield },
+  { id: 'swot-recommendations', label: 'SWOT Recommendations', icon: ListChecks },
+  { id: 'swot-limitations', label: 'SWOT Limitations', icon: AlertCircle },
   { id: 'raw-search', label: 'Initial Tavily Search', icon: Search },
 ]
+
+function collectResearchSources(analysisResult) {
+  const buckets = [
+    analysisResult?.market_opportunity?.sources,
+    analysisResult?.competitor_analysis?.sources,
+    analysisResult?.swot_risk_analysis?.sources,
+  ]
+  const seen = new Set()
+  const sources = []
+
+  buckets.forEach(bucket => {
+    if (!Array.isArray(bucket)) return
+    bucket.forEach(source => {
+      if (!source || typeof source !== 'object') return
+      const key = source.url || `${source.title || ''}:${source.content || ''}`
+      if (seen.has(key)) return
+      seen.add(key)
+      sources.push(source)
+    })
+  })
+
+  return sources
+}
 
 export default function ResultsPage() {
   const { idea, analysisResult, updateAnalysisResult } = useIdea()
   const navigate = useNavigate()
   const [isRetrying, setIsRetrying] = useState(false)
+  const [isRetryingSwot, setIsRetryingSwot] = useState(false)
 
   useEffect(() => {
     if (!analysisResult) {
@@ -57,6 +96,9 @@ export default function ResultsPage() {
   const marketOpportunity = analysisResult.market_opportunity || null
   const marketOpportunityStatus = analysisResult.market_opportunity_status || null
   const marketOpportunityError = analysisResult.market_opportunity_error || null
+  const swotRiskAnalysis = analysisResult.swot_risk_analysis || null
+  const swotRiskAnalysisStatus = analysisResult.swot_risk_analysis_status || null
+  const swotRiskAnalysisError = analysisResult.swot_risk_analysis_error || null
 
   const startupName =
     extracted.startup_name || idea.name || 'Your Startup Idea'
@@ -87,6 +129,36 @@ export default function ResultsPage() {
       })
     } finally {
       setIsRetrying(false)
+    }
+  }
+
+  async function handleRetrySwot() {
+    setIsRetryingSwot(true)
+    updateAnalysisResult({ swot_risk_analysis_error: null })
+
+    try {
+      const response = await runSwotRiskAnalysis({
+        ideaId: analysisResult.idea_id || null,
+        extractedDetails: extracted,
+        marketOpportunity: analysisResult.market_opportunity || null,
+        competitorAnalysis: analysisResult.competitor_analysis || null,
+        existingSources: collectResearchSources(analysisResult),
+        existingWebResults: results,
+      })
+      updateAnalysisResult({
+        swot_risk_analysis: response.swot_risk_analysis,
+        swot_risk_analysis_status: response.swot_risk_analysis_status,
+        swot_risk_analysis_error: response.error || null,
+      })
+    } catch (error) {
+      updateAnalysisResult({
+        swot_risk_analysis: null,
+        swot_risk_analysis_status: 'error',
+        swot_risk_analysis_error:
+          error.message || 'Unable to complete SWOT and risk analysis.',
+      })
+    } finally {
+      setIsRetryingSwot(false)
     }
   }
 
@@ -152,6 +224,16 @@ export default function ResultsPage() {
                     <RefreshCw size={14} />
                     {isRetrying ? 'Refreshing…' : 'Refresh Analysis'}
                   </button>
+                  <button
+                    type="button"
+                    className="btn btn--outline btn--sm w-full"
+                    style={{ marginTop: 8 }}
+                    onClick={handleRetrySwot}
+                    disabled={isRetryingSwot}
+                  >
+                    <RefreshCw size={14} />
+                    {isRetryingSwot ? 'Retrying SWOT…' : 'Retry SWOT Analysis'}
+                  </button>
                 </div>
               </div>
             </aside>
@@ -210,6 +292,16 @@ export default function ResultsPage() {
                 isLoading={isRetrying}
                 onRetry={handleRetryMarketOpportunity}
               />
+
+              <div style={{ marginTop: 40 }}>
+                <SwotRiskSection
+                  swotRiskAnalysis={swotRiskAnalysis}
+                  status={swotRiskAnalysisStatus}
+                  errorMessage={swotRiskAnalysisError}
+                  isLoading={isRetryingSwot}
+                  onRetry={handleRetrySwot}
+                />
+              </div>
 
               {/* Initial Tavily search results */}
               <section id="raw-search" style={{ marginTop: 40, marginBottom: 40 }}>

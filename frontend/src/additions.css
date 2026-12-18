@@ -760,3 +760,129 @@
     grid-template-columns: 1fr;
   }
 }
+
+.swot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.swot-quadrant {
+  border-top: 4px solid var(--color-border);
+  min-width: 0;
+  scroll-margin-top: 84px;
+}
+
+.swot-quadrant--strength { border-top-color: var(--color-success); }
+.swot-quadrant--weakness { border-top-color: var(--color-amber); }
+.swot-quadrant--opportunity { border-top-color: var(--color-info); }
+.swot-quadrant--threat { border-top-color: var(--color-error); }
+
+.swot-quadrant__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.swot-quadrant__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.swot-finding-list,
+.swot-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.swot-evidence-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+  margin-bottom: 6px;
+}
+
+.swot-severity {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.swot-severity__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.swot-severity--high {
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.swot-severity--medium {
+  background: var(--color-amber-light);
+  color: var(--color-amber);
+}
+
+.swot-severity--low {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.swot-risk--high { border-left: 4px solid var(--color-error); }
+.swot-risk--medium { border-left: 4px solid var(--color-amber); }
+.swot-risk--low { border-left: 4px solid var(--color-success); }
+
+.swot-risk__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.swot-risk__metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.swot-risk__metrics div {
+  background: var(--color-surface-alt);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.swot-risk__metrics dt {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.swot-risk__metrics dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+  color: var(--color-navy);
+}
+
+@media (max-width: 900px) {
+  .swot-grid,
+  .swot-risk__metrics {
+    grid-template-columns: 1fr;
+  }
+}

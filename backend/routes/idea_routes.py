@@ -13,6 +13,8 @@ from schemas import (
     IdeaCreate,
     MarketOpportunityRequest,
     MarketOpportunityResponse,
+    SwotRiskAnalysisRequest,
+    SwotRiskAnalysisResponse,
 )
 
 from agents.idea_extraction import extract_idea
@@ -29,6 +31,12 @@ from agents.competitor_analysis import (
     CompetitorResearchUnavailableError,
     InvalidCompetitorInputError,
     analyze_competitors,
+)
+from agents.swot_risk_analysis import (
+    InvalidSwotInputError,
+    SwotAnalysisGenerationError,
+    SwotResearchUnavailableError,
+    analyze_swot_risk,
 )
 
 logger = logging.getLogger(__name__)
@@ -239,7 +247,54 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
             type(exc).__name__,
         )
 
-    # Step 8: Return complete response
+    # Step 8: SWOT and Risk Analysis Agent
+    # Its failure does not fail the entire idea submission.
+    swot_risk_analysis = None
+    swot_risk_analysis_status = "error"
+    swot_risk_analysis_error = None
+
+    available_sources = []
+    if isinstance(market_opportunity, dict):
+        available_sources.extend(market_opportunity.get("sources") or [])
+    if isinstance(competitor_analysis, dict):
+        available_sources.extend(competitor_analysis.get("sources") or [])
+
+    try:
+        swot_result = analyze_swot_risk(
+            extracted_details=extracted_with_text,
+            market_opportunity=market_opportunity,
+            competitor_analysis=competitor_analysis,
+            existing_sources=available_sources,
+            existing_web_results=web_results,
+        )
+
+        swot_risk_analysis = swot_result.model_dump()
+        swot_risk_analysis_status = swot_result.status
+
+    except InvalidSwotInputError as exc:
+        swot_risk_analysis_error = str(exc)
+        logger.warning(
+            "SWOT and risk analysis skipped due to incomplete extracted idea: %s",
+            exc,
+        )
+
+    except (
+        SwotResearchUnavailableError,
+        SwotAnalysisGenerationError,
+    ) as exc:
+        swot_risk_analysis_error = str(exc)
+        logger.error("SWOT and risk analysis agent error: %s", exc)
+
+    except Exception as exc:
+        swot_risk_analysis_error = (
+            "SWOT and risk analysis encountered an unexpected error."
+        )
+        logger.error(
+            "Unexpected SWOT and risk analysis failure (%s)",
+            type(exc).__name__,
+        )
+
+    # Step 9: Return complete response
     return {
         "message": "Idea submitted and analyzed successfully!",
         "idea_id": new_idea.id,
@@ -252,6 +307,9 @@ def submit_idea(idea: IdeaCreate, db: Session = Depends(get_db)):
         "competitor_analysis": competitor_analysis,
         "competitor_analysis_status": competitor_analysis_status,
         "competitor_analysis_error": competitor_analysis_error,
+        "swot_risk_analysis": swot_risk_analysis,
+        "swot_risk_analysis_status": swot_risk_analysis_status,
+        "swot_risk_analysis_error": swot_risk_analysis_error,
     }
 
 
@@ -361,6 +419,50 @@ def run_competitor_analysis(payload: CompetitorAnalysisRequest):
         idea_id=payload.idea_id,
         competitor_analysis_status=competitor_result.status,
         competitor_analysis=competitor_result,
+        error=None,
+    )
+
+
+# API 1d: Run SWOT and risk analysis independently
+# Keep this endpoint before GET /{idea_id}.
+@router.post(
+    "/swot-risk-analysis",
+    response_model=SwotRiskAnalysisResponse,
+)
+def run_swot_risk_analysis(payload: SwotRiskAnalysisRequest):
+    try:
+        swot_result = analyze_swot_risk(
+            extracted_details=payload.extracted_details,
+            market_opportunity=payload.market_opportunity,
+            competitor_analysis=payload.competitor_analysis,
+            existing_sources=payload.existing_sources,
+            existing_web_results=payload.existing_web_results,
+        )
+
+    except InvalidSwotInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    except (
+        SwotResearchUnavailableError,
+        SwotAnalysisGenerationError,
+    ) as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    except Exception as exc:
+        logger.error(
+            "Unexpected swot-risk-analysis endpoint failure (%s)",
+            type(exc).__name__,
+        )
+        raise HTTPException(
+            status_code=502,
+            detail="SWOT and risk analysis failed unexpectedly.",
+        )
+
+    return SwotRiskAnalysisResponse(
+        message="SWOT and risk analysis completed successfully!",
+        idea_id=payload.idea_id,
+        swot_risk_analysis_status=swot_result.status,
+        swot_risk_analysis=swot_result,
         error=None,
     )
 

@@ -5,7 +5,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from database import engine, Base
 import models
 from routes.idea_routes import router as idea_router
-from routes.conversation_routes import router as conversation_router
 
 app = FastAPI(title="WorthIt AI")
 
@@ -25,12 +24,6 @@ app.include_router(
     idea_router,
     prefix="/api/ideas",
     tags=["Ideas"]
-)
-
-app.include_router(
-    conversation_router,
-    prefix="/api/conversations",
-    tags=["Conversational Advisor"]
 )
 
 # Create database tables

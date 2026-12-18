@@ -13,6 +13,7 @@ import {
   Layers,
   Lightbulb,
   RefreshCw,
+  Rocket,
   Search,
   ShieldAlert,
   Target,
@@ -24,10 +25,12 @@ import { useIdea } from '../data/IdeaContext'
 import {
   runMarketOpportunity,
   runCompetitorAnalysis,
+  runMVPRecommendation,
 } from '../Services/api'
 
 import MarketOpportunitySection from '../components/MarketOpportunitySection'
 import CompetitorAnalysisSection from '../components/CompetitorAnalysisSection'
+import MVPRecommendationSection from '../components/MVPRecommendationSection'
 
 const NAV_SECTIONS = [
   { id: 'idea-overview', label: 'Startup Idea Overview', icon: Lightbulb },
@@ -38,6 +41,7 @@ const NAV_SECTIONS = [
   { id: 'mo-segments', label: 'Customer Segments', icon: Users },
   { id: 'mo-comparison', label: 'Segment Comparison', icon: Layers },
   { id: 'competitor-analysis', label: 'Competitor Analysis', icon: Target },
+  { id: 'mvp-recommendations', label: 'MVP Recommendations', icon: Rocket },
   { id: 'mo-trends', label: 'Market Trends', icon: Compass },
   { id: 'mo-entry', label: 'Opportunities & Barriers', icon: ShieldAlert },
   { id: 'mo-recommendations', label: 'Recommendations', icon: Target },
@@ -65,6 +69,14 @@ export default function ResultsPage() {
 
   const [isRetryingCompetitors, setIsRetryingCompetitors] = useState(false)
 
+  const [mvpRecommendation, setMvpRecommendation] = useState(
+    analysisResult?.mvp_recommendation || null
+  )
+
+  const [isGeneratingMVP, setIsGeneratingMVP] = useState(false)
+
+  const [mvpError, setMvpError] = useState(null)
+
   useEffect(() => {
     if (!analysisResult) {
       navigate('/submit')
@@ -75,6 +87,7 @@ export default function ResultsPage() {
     setCompetitorAnalysis(analysisResult?.competitor_analysis || null)
     setCompetitorStatus(analysisResult?.competitor_analysis_status || null)
     setCompetitorError(analysisResult?.competitor_analysis_error || null)
+    setMvpRecommendation(analysisResult?.mvp_recommendation || null)
   }, [analysisResult])
 
   if (!analysisResult) return null
@@ -160,6 +173,38 @@ export default function ResultsPage() {
       })
     } finally {
       setIsRetryingCompetitors(false)
+    }
+  }
+
+  async function handleGenerateMVP() {
+    if (!extracted || Object.keys(extracted).length === 0) {
+      setMvpError('Startup idea details are missing. Please submit your idea again.')
+      return
+    }
+
+    setIsGeneratingMVP(true)
+    setMvpError(null)
+
+    try {
+      const response = await runMVPRecommendation({
+        extractedDetails: extracted,
+        marketOpportunity,
+        competitorAnalysis,
+      })
+
+      setMvpRecommendation(response)
+
+      updateAnalysisResult({
+        mvp_recommendation: response,
+      })
+    } catch (error) {
+      console.error('MVP recommendation error:', error)
+
+      setMvpError(
+        error.message || 'Unable to generate MVP recommendations.'
+      )
+    } finally {
+      setIsGeneratingMVP(false)
     }
   }
 
@@ -318,6 +363,20 @@ export default function ResultsPage() {
                   error={competitorError}
                   loading={isRetryingCompetitors}
                   onRerun={handleRetryCompetitorAnalysis}
+                />
+              </section>
+
+              {/* MVP Feature Recommendation */}
+              <section
+                id="mvp-recommendations"
+                style={{ marginTop: 40, marginBottom: 40 }}
+              >
+                <MVPRecommendationSection
+                  recommendation={mvpRecommendation}
+                  loading={isGeneratingMVP}
+                  error={mvpError}
+                  onGenerate={handleGenerateMVP}
+                  canGenerate={Boolean(extracted && Object.keys(extracted).length > 0)}
                 />
               </section>
 

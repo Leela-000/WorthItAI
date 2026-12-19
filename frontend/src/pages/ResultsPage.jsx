@@ -1,3 +1,4 @@
+
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import {
@@ -26,11 +27,13 @@ import {
   runMarketOpportunity,
   runCompetitorAnalysis,
   runMVPRecommendation,
+  runSwotRiskAnalysis,
 } from '../Services/api'
 
 import MarketOpportunitySection from '../components/MarketOpportunitySection'
 import CompetitorAnalysisSection from '../components/CompetitorAnalysisSection'
 import MVPRecommendationSection from '../components/MVPRecommendationSection'
+import SwotRiskSection from '../components/SwotRiskSection'
 
 const NAV_SECTIONS = [
   { id: 'idea-overview', label: 'Startup Idea Overview', icon: Lightbulb },
@@ -42,6 +45,7 @@ const NAV_SECTIONS = [
   { id: 'mo-comparison', label: 'Segment Comparison', icon: Layers },
   { id: 'competitor-analysis', label: 'Competitor Analysis', icon: Target },
   { id: 'mvp-recommendations', label: 'MVP Recommendations', icon: Rocket },
+  { id: 'swot-analysis', label: 'SWOT & Risk Analysis', icon: ShieldAlert },
   { id: 'mo-trends', label: 'Market Trends', icon: Compass },
   { id: 'mo-entry', label: 'Opportunities & Barriers', icon: ShieldAlert },
   { id: 'mo-recommendations', label: 'Recommendations', icon: Target },
@@ -54,6 +58,7 @@ export default function ResultsPage() {
   const navigate = useNavigate()
 
   const [isRetrying, setIsRetrying] = useState(false)
+  const [isRetryingSwot, setIsRetryingSwot] = useState(false)
 
   const [competitorAnalysis, setCompetitorAnalysis] = useState(
     analysisResult?.competitor_analysis || null
@@ -74,7 +79,6 @@ export default function ResultsPage() {
   )
 
   const [isGeneratingMVP, setIsGeneratingMVP] = useState(false)
-
   const [mvpError, setMvpError] = useState(null)
 
   useEffect(() => {
@@ -101,6 +105,12 @@ export default function ResultsPage() {
   const marketOpportunityError =
     analysisResult.market_opportunity_error || null
 
+  const swotRiskAnalysis = analysisResult.swot_risk_analysis || null
+  const swotRiskAnalysisStatus =
+    analysisResult.swot_risk_analysis_status || null
+  const swotRiskAnalysisError =
+    analysisResult.swot_risk_analysis_error || null
+
   const startupName =
     extracted.startup_name || idea.name || 'Your Startup Idea'
 
@@ -108,7 +118,6 @@ export default function ResultsPage() {
 
   async function handleRetryMarketOpportunity() {
     setIsRetrying(true)
-
     updateAnalysisResult({ market_opportunity_error: null })
 
     try {
@@ -178,7 +187,9 @@ export default function ResultsPage() {
 
   async function handleGenerateMVP() {
     if (!extracted || Object.keys(extracted).length === 0) {
-      setMvpError('Startup idea details are missing. Please submit your idea again.')
+      setMvpError(
+        'Startup idea details are missing. Please submit your idea again.'
+      )
       return
     }
 
@@ -199,7 +210,6 @@ export default function ResultsPage() {
       })
     } catch (error) {
       console.error('MVP recommendation error:', error)
-
       setMvpError(
         error.message || 'Unable to generate MVP recommendations.'
       )
@@ -208,13 +218,45 @@ export default function ResultsPage() {
     }
   }
 
+  async function handleRetrySwot() {
+    setIsRetryingSwot(true)
+
+    updateAnalysisResult({
+      swot_risk_analysis_error: null,
+    })
+
+    try {
+      const response = await runSwotRiskAnalysis({
+        ideaId: analysisResult.idea_id || null,
+        extractedDetails: extracted,
+        marketOpportunity,
+        competitorAnalysis,
+        existingSources: [],
+        existingWebResults: results,
+      })
+
+      updateAnalysisResult({
+        swot_risk_analysis: response.swot_risk_analysis,
+        swot_risk_analysis_status: response.swot_risk_analysis_status,
+        swot_risk_analysis_error: response.error || null,
+      })
+    } catch (error) {
+      updateAnalysisResult({
+        swot_risk_analysis: null,
+        swot_risk_analysis_status: 'error',
+        swot_risk_analysis_error:
+          error.message || 'Unable to complete SWOT and risk analysis.',
+      })
+    } finally {
+      setIsRetryingSwot(false)
+    }
+  }
+
   return (
     <>
       <div className="page-header">
         <div className="container" style={{ textAlign: 'center' }}>
-          <span className="badge badge--teal">
-            Step 3 of 3
-          </span>
+          <span className="badge badge--teal">Step 3 of 3</span>
 
           <h1 style={{ color: 'white', marginBottom: 10 }}>
             Market Opportunity & Research Results
@@ -222,7 +264,8 @@ export default function ResultsPage() {
 
           <p style={{ color: 'rgba(255,255,255,0.65)' }}>
             Evidence-based market opportunity analysis, customer segmentation,
-            competitor analysis, and live Tavily research for {startupName}.
+            competitor analysis, SWOT analysis, and live Tavily research for{' '}
+            {startupName}.
           </p>
         </div>
       </div>
@@ -230,8 +273,6 @@ export default function ResultsPage() {
       <div className="section section--sm">
         <div className="container">
           <div className="results-layout">
-
-            {/* Sidebar Navigation */}
             <aside className="results-sidebar">
               <div className="card" style={{ padding: 16 }}>
                 <div
@@ -284,10 +325,7 @@ export default function ResultsPage() {
               </div>
             </aside>
 
-            {/* Main Analysis Content */}
             <div>
-
-              {/* Startup Idea Overview */}
               <section id="idea-overview" style={{ marginBottom: 32 }}>
                 <div className="card" style={{ padding: 28 }}>
                   <div
@@ -311,14 +349,10 @@ export default function ResultsPage() {
                       <h2 style={{ margin: 0 }}>Your Startup Idea</h2>
                     </div>
 
-                    <span className="badge badge--teal">
-                      {industry}
-                    </span>
+                    <span className="badge badge--teal">{industry}</span>
                   </div>
 
-                  <h3 style={{ marginBottom: 12 }}>
-                    {startupName}
-                  </h3>
+                  <h3 style={{ marginBottom: 12 }}>{startupName}</h3>
 
                   <p style={{ marginBottom: 12 }}>
                     {extracted.summary || idea.description}
@@ -343,7 +377,6 @@ export default function ResultsPage() {
                 </div>
               </section>
 
-              {/* Market Opportunity Analysis */}
               <MarketOpportunitySection
                 marketOpportunity={marketOpportunity}
                 status={marketOpportunityStatus}
@@ -352,7 +385,6 @@ export default function ResultsPage() {
                 onRetry={handleRetryMarketOpportunity}
               />
 
-              {/* Competitor Analysis */}
               <section
                 id="competitor-analysis"
                 style={{ marginTop: 40, marginBottom: 40 }}
@@ -366,7 +398,6 @@ export default function ResultsPage() {
                 />
               </section>
 
-              {/* MVP Feature Recommendation */}
               <section
                 id="mvp-recommendations"
                 style={{ marginTop: 40, marginBottom: 40 }}
@@ -376,11 +407,25 @@ export default function ResultsPage() {
                   loading={isGeneratingMVP}
                   error={mvpError}
                   onGenerate={handleGenerateMVP}
-                  canGenerate={Boolean(extracted && Object.keys(extracted).length > 0)}
+                  canGenerate={Boolean(
+                    extracted && Object.keys(extracted).length > 0
+                  )}
                 />
               </section>
 
-              {/* Initial Tavily Search Results */}
+              <section
+                id="swot-analysis"
+                style={{ marginTop: 40, marginBottom: 40 }}
+              >
+                <SwotRiskSection
+                  swotRiskAnalysis={swotRiskAnalysis}
+                  status={swotRiskAnalysisStatus}
+                  errorMessage={swotRiskAnalysisError}
+                  isLoading={isRetryingSwot}
+                  onRetry={handleRetrySwot}
+                />
+              </section>
+
               <section
                 id="raw-search"
                 style={{ marginTop: 40, marginBottom: 40 }}
@@ -407,8 +452,8 @@ export default function ResultsPage() {
                   className="card"
                   style={{ padding: 20, marginBottom: 20 }}
                 >
-                  <strong>{results.length}</strong>
-                  {' '}initial search results returned by Tavily
+                  <strong>{results.length}</strong>{' '}
+                  initial search results returned by Tavily
                 </div>
 
                 {results.length === 0 ? (
@@ -464,7 +509,6 @@ export default function ResultsPage() {
                 )}
               </section>
 
-              {/* Validate Another Idea */}
               <div
                 className="card card--navy"
                 style={{
@@ -481,7 +525,6 @@ export default function ResultsPage() {
                   <ArrowRight size={16} />
                 </Link>
               </div>
-
             </div>
           </div>
         </div>

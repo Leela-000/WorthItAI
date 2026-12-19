@@ -13,6 +13,7 @@ import {
   Layers,
   Lightbulb,
   RefreshCw,
+  Rocket,
   Search,
   ShieldAlert,
   Target,
@@ -24,10 +25,14 @@ import { useIdea } from '../data/IdeaContext'
 import {
   runMarketOpportunity,
   runCompetitorAnalysis,
+  generateMVPRecommendations,
+  generateGTMStrategy,
 } from '../Services/api'
 
 import MarketOpportunitySection from '../components/MarketOpportunitySection'
 import CompetitorAnalysisSection from '../components/CompetitorAnalysisSection'
+import MVPRecommendationSection from '../components/MVPRecommendationSection'
+import GoToMarketSection from '../components/GoToMarketSection'
 
 const NAV_SECTIONS = [
   { id: 'idea-overview', label: 'Startup Idea Overview', icon: Lightbulb },
@@ -41,9 +46,149 @@ const NAV_SECTIONS = [
   { id: 'mo-trends', label: 'Market Trends', icon: Compass },
   { id: 'mo-entry', label: 'Opportunities & Barriers', icon: ShieldAlert },
   { id: 'mo-recommendations', label: 'Recommendations', icon: Target },
+  { id: 'mvp-recommendations', label: 'MVP Feature Plan', icon: Rocket },
+  { id: 'gtm-strategy', label: 'Go-To-Market Plan', icon: Compass },
   { id: 'mo-sources', label: 'Research Sources', icon: BookOpen },
   { id: 'raw-search', label: 'Initial Tavily Search', icon: Search },
 ]
+
+function canonicalSourceKey(url) {
+  if (!url || typeof url !== 'string') return ''
+  try {
+    const parsed = new URL(url.trim())
+    const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
+    const path = parsed.pathname.replace(/\/+$/, '')
+    return `${host}${path}${parsed.search}`
+  } catch {
+    return url.trim().replace(/\/+$/, '')
+  }
+}
+
+function getSourceDomain(url, fallback) {
+  if (fallback) return fallback
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return null
+  }
+}
+
+function buildOrganizedSources(marketOpportunity, competitorAnalysis) {
+  const moSources = marketOpportunity?.sources || []
+  const compSources = competitorAnalysis?.sources || []
+
+  const metaByUrl = {}
+  ;[...moSources, ...compSources].forEach((src) => {
+    const key = canonicalSourceKey(src?.url)
+    if (key && !metaByUrl[key]) {
+      metaByUrl[key] = src
+    }
+  })
+
+  const collectGroup = (urls, fallbackItems = []) => {
+    const seen = new Set()
+    const list = []
+
+    const pushItem = (raw) => {
+      if (!raw) return
+      const url = typeof raw === 'string' ? raw : raw.url
+      if (!url) return
+      const key = canonicalSourceKey(url)
+      if (!key || seen.has(key)) return
+      seen.add(key)
+
+      const meta = metaByUrl[key] || {}
+      list.push({
+        url,
+        title: (typeof raw === 'object' && raw.title) || meta.title || getSourceDomain(url) || 'External Source',
+        domain: getSourceDomain(url, (typeof raw === 'object' && raw.source) || meta.source),
+        content: (typeof raw === 'object' && raw.content) || meta.content || '',
+        published_date: (typeof raw === 'object' && raw.published_date) || meta.published_date || null,
+        credibility_tier: (typeof raw === 'object' && raw.credibility_tier) || meta.credibility_tier || null,
+      })
+    }
+
+    urls.forEach(pushItem)
+    fallbackItems.forEach(pushItem)
+    return list
+  }
+
+  // 1. TAM/SAM/SOM Sources
+  const marketSize = marketOpportunity?.market_size || {}
+  const tamSamSomRefs = []
+  ;['tam', 'sam', 'som'].forEach((tier) => {
+    const metric = marketSize[tier]
+    if (!metric) return
+    if (metric.source_url) {
+      tamSamSomRefs.push({ url: metric.source_url, title: metric.source_title })
+    }
+    ;(metric.input_sources || []).forEach((ref) => tamSamSomRefs.push(ref))
+  })
+  const tamSamSomSources = collectGroup(tamSamSomRefs)
+
+  // 2. Customer Segmentation Evidence
+  const segRefs = []
+  ;(marketOpportunity?.customer_segments || []).forEach((seg) => {
+    if (seg?.willingness_to_pay?.source_url) {
+      segRefs.push({ url: seg.willingness_to_pay.source_url })
+    }
+    ;(seg?.evidence_sources || []).forEach((ref) => segRefs.push(ref))
+  })
+  ;(marketOpportunity?.recommended_target_segment?.evidence_sources || []).forEach((ref) => segRefs.push(ref))
+  const segmentationSources = collectGroup(segRefs)
+
+  // 3. Market Opportunity Research (remaining & overview/demand/trend/entry sources)
+  const moRefs = [
+    ...(marketOpportunity?.market_overview?.supporting_sources || []),
+    ...(marketOpportunity?.market_demand?.evidence_of_demand || []).map((ev) => ({
+      url: ev.source_url,
+      title: ev.source_title,
+      content: ev.claim,
+    })),
+    ...(marketOpportunity?.market_trends || []).flatMap((t) => t.supporting_sources || []),
+    ...(marketOpportunity?.market_opportunities || []).flatMap((f) => f.supporting_sources || []),
+    ...(marketOpportunity?.market_barriers || []).flatMap((f) => f.supporting_sources || []),
+    ...(marketOpportunity?.recommendations || []).flatMap((r) => r.supporting_sources || []),
+  ]
+  const marketOpportunitySources = collectGroup(moRefs, moSources)
+
+  // 4. Competitor Research
+  const compRefs = [
+    ...(competitorAnalysis?.competitors || []).flatMap((c) => [
+      ...(c.source_urls || []),
+      c.pricing?.pricing_source_url,
+    ]),
+    ...(competitorAnalysis?.market_gaps || []).flatMap((g) => g.source_urls || []),
+  ]
+  const competitorSources = collectGroup(compRefs, compSources)
+
+  return [
+    {
+      id: 'src-market-opportunity',
+      title: '1. Market Opportunity Research',
+      subtitle: 'Industry landscape, demand signals, trends, opportunities, and entry barriers.',
+      items: marketOpportunitySources,
+    },
+    {
+      id: 'src-customer-segmentation',
+      title: '2. Customer Segmentation Evidence',
+      subtitle: 'Sources supporting target customer profiles, needs, and willingness to pay.',
+      items: segmentationSources,
+    },
+    {
+      id: 'src-tam-sam-som',
+      title: '3. TAM / SAM / SOM Sources',
+      subtitle: 'Market reports, population figures, and pricing inputs used for sizing.',
+      items: tamSamSomSources,
+    },
+    {
+      id: 'src-competitor',
+      title: '4. Competitor Research',
+      subtitle: 'Sources verifying competitor products, pricing, and market gaps.',
+      items: competitorSources,
+    },
+  ]
+}
 
 export default function ResultsPage() {
   const { idea, analysisResult, updateAnalysisResult } = useIdea()
@@ -65,6 +210,22 @@ export default function ResultsPage() {
 
   const [isRetryingCompetitors, setIsRetryingCompetitors] = useState(false)
 
+  const [mvpRecommendation, setMvpRecommendation] = useState(
+    analysisResult?.mvp_recommendation || null
+  )
+  const [mvpLoading, setMvpLoading] = useState(false)
+  const [mvpError, setMvpError] = useState(
+    analysisResult?.mvp_recommendation_error || null
+  )
+
+  const [gtmData, setGtmData] = useState(
+    analysisResult?.gtm_strategy_response || null
+  )
+  const [gtmLoading, setGtmLoading] = useState(false)
+  const [gtmError, setGtmError] = useState(
+    analysisResult?.gtm_strategy_error || null
+  )
+
   useEffect(() => {
     if (!analysisResult) {
       navigate('/submit')
@@ -75,6 +236,10 @@ export default function ResultsPage() {
     setCompetitorAnalysis(analysisResult?.competitor_analysis || null)
     setCompetitorStatus(analysisResult?.competitor_analysis_status || null)
     setCompetitorError(analysisResult?.competitor_analysis_error || null)
+    setMvpRecommendation(analysisResult?.mvp_recommendation || null)
+    setMvpError(analysisResult?.mvp_recommendation_error || null)
+    setGtmData(analysisResult?.gtm_strategy_response || null)
+    setGtmError(analysisResult?.gtm_strategy_error || null)
   }, [analysisResult])
 
   if (!analysisResult) return null
@@ -163,6 +328,128 @@ export default function ResultsPage() {
     }
   }
 
+  const mvpDetailsForRequest = {
+    ...extracted,
+    startup_name: extracted.startup_name || idea.name || '',
+    industry: extracted.industry || idea.industry || '',
+    problem: extracted.problem || idea.problem || '',
+    solution: extracted.solution || idea.solution || '',
+    target_audience: extracted.target_audience || idea.audience || '',
+    summary: extracted.summary || idea.description || '',
+  }
+
+  const hasValidMVPInputs = Boolean(
+    mvpDetailsForRequest.problem?.trim() &&
+      mvpDetailsForRequest.solution?.trim() &&
+      (mvpDetailsForRequest.target_audience?.trim() ||
+        mvpDetailsForRequest.target_customer?.trim()) &&
+      (mvpDetailsForRequest.summary?.trim() ||
+        mvpDetailsForRequest.idea_text?.trim())
+  )
+
+  async function handleGenerateMVPRecommendations() {
+    if (mvpLoading) return
+
+    if (!hasValidMVPInputs) {
+      setMvpError(
+        'Startup idea details (problem, solution, target audience, and summary) are incomplete. Please review or edit your idea details first.'
+      )
+      return
+    }
+
+    setMvpLoading(true)
+    setMvpError(null)
+    updateAnalysisResult({ mvp_recommendation_error: null })
+
+    try {
+      const response = await generateMVPRecommendations({
+        extractedDetails: mvpDetailsForRequest,
+        customerSegments: marketOpportunity?.customer_segments || null,
+        recommendedTargetSegment:
+          marketOpportunity?.recommended_target_segment || null,
+        marketOpportunity,
+        marketDemand: marketOpportunity?.market_demand || null,
+        competitorAnalysis,
+      })
+
+      setMvpRecommendation(response)
+      setMvpError(null)
+      updateAnalysisResult({
+        mvp_recommendation: response,
+        mvp_recommendation_error: null,
+      })
+    } catch (error) {
+      const message =
+        error?.message || 'Unable to generate MVP feature recommendations.'
+      setMvpError(message)
+      updateAnalysisResult({
+        mvp_recommendation_error: message,
+      })
+    } finally {
+      setMvpLoading(false)
+    }
+  }
+
+  async function handleGenerateGTMStrategy() {
+    if (gtmLoading) return
+
+    if (!hasValidMVPInputs) {
+      setGtmError(
+        'Startup idea details (problem, solution, target audience, and summary) are incomplete. Please review or edit your idea details first.'
+      )
+      return
+    }
+
+    setGtmLoading(true)
+    setGtmError(null)
+    updateAnalysisResult({ gtm_strategy_error: null })
+
+    try {
+      const mergedSources = [
+        ...(marketOpportunity?.sources || []),
+        ...(competitorAnalysis?.sources || []),
+        ...(results || []),
+      ]
+
+      const response = await generateGTMStrategy({
+        ideaId: analysisResult?.idea_id || null,
+        extractedDetails: mvpDetailsForRequest,
+        marketOverview: marketOpportunity?.market_overview || null,
+        marketDemand: marketOpportunity?.market_demand || null,
+        marketSize: marketOpportunity?.market_size || null,
+        marketOpportunity,
+        customerSegments: marketOpportunity?.customer_segments || null,
+        recommendedTargetSegment:
+          marketOpportunity?.recommended_target_segment || null,
+        competitorAnalysis,
+        mvpRecommendations: mvpRecommendation?.recommendation_result || mvpRecommendation || null,
+        swotAnalysis: analysisResult?.swot_analysis || null,
+        existingSources: mergedSources.length > 0 ? mergedSources : null,
+      })
+
+      setGtmData(response)
+      setGtmError(null)
+      updateAnalysisResult({
+        gtm_strategy_response: response,
+        gtm_strategy_error: null,
+      })
+    } catch (error) {
+      const message =
+        error?.message || 'Unable to generate Go-To-Market strategy.'
+      setGtmError(message)
+      updateAnalysisResult({
+        gtm_strategy_error: message,
+      })
+    } finally {
+      setGtmLoading(false)
+    }
+  }
+
+  const organizedSourceGroups = buildOrganizedSources(
+    marketOpportunity,
+    competitorAnalysis
+  )
+
   return (
     <>
       <div className="page-header">
@@ -206,7 +493,12 @@ export default function ResultsPage() {
                   {NAV_SECTIONS.map(sec => {
                     const Icon = sec.icon
 
-                    return (
+                    const organizedSourceGroups = buildOrganizedSources(
+    marketOpportunity,
+    competitorAnalysis
+  )
+
+  return (
                       <a
                         key={sec.id}
                         href={`#${sec.id}`}
@@ -305,6 +597,7 @@ export default function ResultsPage() {
                 errorMessage={marketOpportunityError}
                 isLoading={isRetrying}
                 onRetry={handleRetryMarketOpportunity}
+                showSourcesSection={false}
               />
 
               {/* Competitor Analysis */}
@@ -319,6 +612,98 @@ export default function ResultsPage() {
                   loading={isRetryingCompetitors}
                   onRerun={handleRetryCompetitorAnalysis}
                 />
+              </section>
+
+              {/* MVP Feature Recommendations */}
+              <MVPRecommendationSection
+                recommendation={mvpRecommendation}
+                loading={mvpLoading}
+                error={mvpError}
+                onGenerate={handleGenerateMVPRecommendations}
+                canGenerate={hasValidMVPInputs}
+              />
+
+              {/* Go-To-Market Strategy */}
+              <GoToMarketSection
+                gtmData={gtmData}
+                loading={gtmLoading}
+                error={gtmError}
+                onGenerate={handleGenerateGTMStrategy}
+                canGenerate={hasValidMVPInputs}
+              />
+
+              {/* Organized Evidence & References */}
+              <section
+                id="mo-sources"
+                style={{ marginTop: 40, marginBottom: 40 }}
+              >
+                <div className="mo-section-header">
+                  <div className="mo-section-eyebrow">
+                    <BookOpen size={14} />
+                    Evidence & References
+                  </div>
+                  <h2>Organized Research Sources</h2>
+                  <p style={{ color: 'var(--color-muted)', marginTop: 4 }}>
+                    Verified external sources retrieved during analysis, grouped by research area so you can inspect every claim directly.
+                  </p>
+                </div>
+
+                <div className="mo-stack" style={{ gap: 24 }}>
+                  {organizedSourceGroups.map((group) => (
+                    <div key={group.id} className="card sources-category-group">
+                      <div className="sources-category-title">
+                        <div>
+                          <h3 style={{ marginBottom: 2 }}>{group.title}</h3>
+                          <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--color-muted)' }}>
+                            {group.subtitle}
+                          </p>
+                        </div>
+                        <span className="badge badge--teal">{group.items.length} sources</span>
+                      </div>
+
+                      {group.items.length === 0 ? (
+                        <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-muted)' }}>
+                          No verified external sources were recorded specifically for this category.
+                        </p>
+                      ) : (
+                        <div className="results-two-col">
+                          {group.items.map((src, idx) => (
+                            <div key={`${src.url}-${idx}`} className="search-result-card">
+                              <div className="search-result-card__header">
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                  {src.domain && <span className="tag">{src.domain}</span>}
+                                </div>
+                                {src.published_date && (
+                                  <span style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>
+                                    {src.published_date}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="search-result-card__title">{src.title}</div>
+                              {src.content && (
+                                <p className="search-result-card__desc">
+                                  {src.content.slice(0, 220)}
+                                  {src.content.length > 220 ? '…' : ''}
+                                </p>
+                              )}
+                              <div className="search-result-card__footer">
+                                <a
+                                  href={src.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="btn btn--outline btn--sm"
+                                >
+                                  Visit Source
+                                  <ExternalLink size={13} />
+                                </a>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </section>
 
               {/* Initial Tavily Search Results */}

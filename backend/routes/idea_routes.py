@@ -19,7 +19,11 @@ from schemas import (
     MarketOpportunityResponse,
 )
 
-from agents.idea_extraction import extract_idea
+from agents.idea_extraction import (
+    IdeaExtractionConfigError,
+    IdeaExtractionError,
+    extract_idea,
+)
 from agents.web_search import search_web
 from agents.market_analysis import analyze_market
 
@@ -140,6 +144,19 @@ def get_latest_analysis(db, model, idea_id: int):
     )
 
 
+def get_latest_valid_analysis(db, model, idea_id: int):
+
+    return (
+        db.query(model)
+        .filter(
+            model.idea_id == idea_id,
+            model.result_json.isnot(None),
+        )
+        .order_by(model.id.desc())
+        .first()
+    )
+
+
 # ============================================================
 # API 1: SUBMIT STARTUP IDEA
 # ============================================================
@@ -149,11 +166,36 @@ def submit_idea(
     idea: IdeaCreate,
     db: Session = Depends(get_db),
 ):
+    if not idea.idea_text or not idea.idea_text.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Startup idea text cannot be empty.",
+        )
 
     # STEP 1: Extract startup details
 
     try:
         extracted_details = extract_idea(idea.idea_text)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except IdeaExtractionConfigError as exc:
+        logger.error("Idea extraction configuration error: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        )
+
+    except IdeaExtractionError as exc:
+        logger.error("Idea extraction failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc),
+        )
 
     except Exception as exc:
         logger.exception(
@@ -164,8 +206,8 @@ def submit_idea(
         raise HTTPException(
             status_code=502,
             detail=(
-                "AI idea extraction failed. "
-                "Please check your Groq API configuration."
+                "AI idea extraction failed unexpectedly. "
+                "Please retry or verify your Groq API configuration."
             ),
         )
 
@@ -350,7 +392,7 @@ def submit_idea(
             recommended_target_segment=segment_context.get(
                 "recommended_target_segment"
             ),
-            existing_sources=segment_context.get("sources"),
+            existing_sources=segment_context.get("sources") or web_results,
         )
 
         if not isinstance(competitor_result, dict):
@@ -360,12 +402,13 @@ def submit_idea(
 
         competitor_analysis = competitor_result
 
-        competitor_analysis_status = competitor_result.get(
-            "status",
-            "completed",
-        )
-
         competitor_analysis_error = competitor_result.get("error")
+
+        competitor_analysis_status = (
+            "error"
+            if competitor_analysis_error
+            else competitor_result.get("status", "completed")
+        )
 
         save_analysis(
             db=db,
@@ -537,9 +580,9 @@ def rerun_competitor_analysis(
             detail="Idea not found!",
         )
 
-    # STEP 2: Retrieve latest Market Opportunity result
+    # STEP 2: Retrieve latest valid Market Opportunity result for context
 
-    latest_market = get_latest_analysis(
+    latest_market = get_latest_valid_analysis(
         db,
         MarketOpportunityAnalysis,
         idea_id,
@@ -613,6 +656,7 @@ def rerun_competitor_analysis(
             "idea_id": idea_id,
             "competitor_analysis_status": competitor_status,
             "competitor_analysis": competitor_result,
+            "competitor_analysis_error": None,
         }
 
     except CompetitorAnalysisError as exc:

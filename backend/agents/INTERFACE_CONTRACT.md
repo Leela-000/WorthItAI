@@ -49,13 +49,14 @@ result: MarketOpportunityResult = analyze_market_opportunity(
     "demand_summary": "string"
   },
   "market_size": {
-    "tam": { "value": 0.0, "display_value": "string", "unit": "string", "currency": "string", "year": "string", "geographic_scope": "string", "source_title": "string", "source_url": "url", "source_date": "string", "assumptions": "string", "evidence_status": "supported | partial | insufficient_data" },
+    "tam": { "value": 0.0, "display_value": "string", "unit": "string", "currency": "string", "year": "string", "geographic_scope": "string", "estimation_type": "directly_reported | calculated | estimated | null", "estimation_period": "string | null", "formula": "string | null", "source_title": "string", "source_url": "url | null", "source_date": "string", "assumptions": "string", "context_note": "string | null", "input_sources": [{ "title": "string", "url": "url" }], "missing_evidence": "string | null", "evidence_status": "supported | partial | estimated | insufficient_data" },
     "sam": null,
     "som": null,
     "currency": "string | null",
     "methodology": "string | null",
-    "evidence_status": "supported | partial | insufficient_data",
-    "explanation": "string"
+    "evidence_status": "supported | partial | estimated | insufficient_data",
+    "explanation": "string",
+    "missing_evidence": ["string"]
   },
   "market_trends": [],
   "customer_segments": [],

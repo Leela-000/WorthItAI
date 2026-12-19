@@ -760,3 +760,88 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---------- Submit Error Box ---------- */
+.submit-error-box {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px;
+  background: var(--color-error-bg);
+  border: 1px solid #FECACA;
+  border-radius: var(--radius-md);
+}
+
+/* ---------- TAM/SAM/SOM Formula & Sources ---------- */
+.mo-metric-card__formula {
+  font-size: 0.8rem;
+  padding: 8px 10px;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  color: var(--color-navy);
+  line-height: 1.5;
+}
+
+/* ---------- Competitor Analysis Section ---------- */
+.comp-section-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.comp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.comp-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.comp-list-block {
+  font-size: 0.875rem;
+  color: var(--color-text-light);
+}
+
+.comp-list-block ul {
+  margin: 4px 0 0 18px;
+  line-height: 1.6;
+}
+
+.comp-pricing-box {
+  margin-top: auto;
+  padding: 12px;
+  background: var(--color-surface-alt);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+}
+
+.comp-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sources-category-group {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sources-category-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}

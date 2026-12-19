@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Lightbulb, ChevronDown, AlertCircle, CheckCircle,
-  ArrowRight, Zap, BookOpen, Info, Eye, EyeOff,
+  ArrowRight, Zap, BookOpen, Info, Eye, EyeOff, RefreshCw,
 } from 'lucide-react'
 import { useIdea, INDUSTRIES } from '../data/IdeaContext'
 import {
@@ -500,6 +500,7 @@ export default function SubmitPage() {
 
   const [errors, setErrors] = useState({})
   const [showExample, setShowExample] = useState(false)
+  const [submitErrorType, setSubmitErrorType] = useState('')
   function handleChange(field, val) {
     updateIdea({ [field]: val })
 
@@ -550,15 +551,26 @@ async function handleSubmit(e) {
 
   setIsSubmitting(true)
   setSubmitError('')
+  setSubmitErrorType('')
   setAnalysisResult(null)
 
   try {
     const result = await submitIdea(ideaText)
 
+    if (
+      !result?.extracted_details ||
+      typeof result.extracted_details !== 'object'
+    ) {
+      throw new Error(
+        'The backend did not return extracted startup details. Please try again.'
+      )
+    }
+
     setAnalysisResult(result)
     navigate('/extraction')
   } catch (error) {
     console.error('Idea submission error:', error)
+    setSubmitErrorType(error?.type || '')
     setSubmitError(
       error.message || 'Something went wrong. Please try again.'
     )
@@ -730,14 +742,45 @@ async function handleSubmit(e) {
 
                 </button>
 
-                {/* Display backend errors */}
-                {submitError && (
+                {isSubmitting && (
                   <p style={{
-                    color: 'var(--color-error)',
-                    textAlign: 'center'
+                    textAlign: 'center',
+                    fontSize: '0.85rem',
+                    color: 'var(--color-teal)',
+                    margin: 0,
                   }}>
-                    {submitError}
+                    Running idea extraction, live Tavily web research, market sizing, and competitor discovery. This can take 20–40 seconds.
                   </p>
+                )}
+
+                {/* Display backend / network errors with retry */}
+                {submitError && (
+                  <div className="submit-error-box" role="alert">
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                      <AlertCircle size={18} color="var(--color-error)" style={{ flexShrink: 0, marginTop: 2 }} />
+                      <div style={{ flex: 1 }}>
+                        <strong style={{ display: 'block', color: 'var(--color-error)', marginBottom: 4 }}>
+                          {submitErrorType === 'network'
+                            ? 'Connection Error'
+                            : submitErrorType === 'http'
+                            ? 'Backend Analysis Error'
+                            : 'Submission Error'}
+                        </strong>
+                        <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-text)' }}>
+                          {submitError}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="submit"
+                      className="btn btn--outline btn--sm"
+                      disabled={isSubmitting}
+                      style={{ alignSelf: 'flex-start', marginTop: 10 }}
+                    >
+                      <RefreshCw size={14} />
+                      Retry Analysis
+                    </button>
+                  </div>
                 )}
 
                 <p style={{

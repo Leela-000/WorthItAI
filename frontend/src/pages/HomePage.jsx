@@ -44,7 +44,7 @@ export default function HomePage() {
           <div className="hero__inner">
             <div className="hero__eyebrow animate-fadeInUp">
               <Sparkles size={13} />
-              Milestone 1 Prototype
+              AI-Powered Startup Validation
             </div>
 
             <h1 className="hero__title animate-fadeInUp delay-100">
@@ -160,11 +160,11 @@ export default function HomePage() {
               padding: '12px 20px',
               background: 'rgba(255,255,255,0.08)',
               borderRadius: 'var(--radius-md)',
-              color: 'rgba(255,255,255,0.65)',
+              color: 'rgba(255,255,255,0.75)',
               fontSize: '0.875rem',
               border: '1px solid rgba(255,255,255,0.12)',
             }}>
-              🛠 Milestone 1 Prototype · More features coming in future milestones
+              Live AI idea extraction, market sizing, customer segmentation, and competitor research — in plain English.
             </p>
           </div>
         </div>

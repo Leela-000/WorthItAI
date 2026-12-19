@@ -8,8 +8,20 @@ from dotenv import load_dotenv
 env_path = Path(__file__).resolve().parents[1] / ".env"
 load_dotenv(env_path)
 
-# Connect to Groq
-client = Groq(api_key=os.getenv("GROQ_API_KEY"))
+# Connect to Groq (lazy fallback keeps module importable when env vars are missing)
+_api_key = os.getenv("GROQ_API_KEY")
+client = Groq(api_key=_api_key, timeout=60.0) if _api_key else None
+
+
+def _get_groq_client():
+    global client
+    if client is not None:
+        return client
+    api_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    if not api_key:
+        raise RuntimeError("GROQ_API_KEY is not configured.")
+    client = Groq(api_key=api_key, timeout=60.0)
+    return client
 
 
 def analyze_market(extracted_details, web_results):
@@ -55,16 +67,21 @@ def analyze_market(extracted_details, web_results):
     market_insights, existing_solutions, research_signals.
     """
 
-    response = client.chat.completions.create(
-        model="openai/gpt-oss-120b",
-        messages=[
+    groq_client = _get_groq_client()
+    model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    kwargs = {
+        "model": model_name,
+        "messages": [
             {
                 "role": "user",
                 "content": prompt
             }
         ],
-        response_format={"type": "json_object"}
-    )
+        "response_format": {"type": "json_object"},
+    }
+    if "gpt-oss" in model_name.lower():
+        kwargs["reasoning_effort"] = "low"
+    response = groq_client.chat.completions.create(**kwargs)
 
     result = response.choices[0].message.content
 

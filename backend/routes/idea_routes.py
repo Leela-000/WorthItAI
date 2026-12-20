@@ -388,6 +388,9 @@ def submit_idea(
 
     # STEP 8: Competitor Discovery and Comparison
 
+    
+    # STEP 8: Competitor Discovery and Comparison
+
     competitor_analysis = None
     competitor_analysis_status = "error"
     competitor_analysis_error = None
@@ -406,26 +409,22 @@ def submit_idea(
                 "recommended_target_segment"
             ),
             existing_sources=segment_context.get("sources") or web_results,
-            existing_sources=segment_context.get("sources"),
             existing_web_results=web_results,
         )
 
         competitor_analysis = jsonable_encoder(competitor_result)
+
         if not isinstance(competitor_analysis, dict):
             raise CompetitorAnalysisGenerationError(
                 "Competitor agent returned an invalid result."
             )
 
-        competitor_analysis = competitor_result
-
-        competitor_analysis_error = competitor_result.get("error")
+        competitor_analysis_error = competitor_analysis.get("error")
 
         competitor_analysis_status = (
             "error"
             if competitor_analysis_error
-            else competitor_result.get("status", "completed")
-        competitor_analysis_status = competitor_analysis.get(
-            "status", "completed"
+            else competitor_analysis.get("status", "completed")
         )
 
         save_analysis(
@@ -434,7 +433,7 @@ def submit_idea(
             idea_id=new_idea.id,
             status=competitor_analysis_status,
             result=competitor_analysis,
-            error=None,
+            error=competitor_analysis_error,
         )
 
     except (
@@ -444,6 +443,7 @@ def submit_idea(
     ) as exc:
         competitor_analysis_error = str(exc)
         competitor_analysis_status = "error"
+
         logger.error("Competitor analysis failed: %s", exc)
 
         save_analysis(
@@ -456,8 +456,13 @@ def submit_idea(
 
     except Exception as exc:
         competitor_analysis_error = "Competitor analysis encountered an unexpected error."
+      
         competitor_analysis_status = "error"
-        logger.exception("Unexpected competitor analysis failure")
+
+        logger.exception(
+            "Unexpected competitor analysis failure: %s",
+            type(exc).__name__,
+        )
 
         save_analysis(
             db=db,

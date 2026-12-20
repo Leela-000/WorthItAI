@@ -23,6 +23,7 @@ from agents.market_opportunity import (  # noqa: E402
     MarketResearchUnavailableError,
     analyze_market_opportunity,
 )
+from schemas import CompetitorAnalysisResult, SwotRiskAnalysisResult  # noqa: E402
 
 
 def _make_fake_groq_client(payload):
@@ -588,6 +589,16 @@ def test_api_submit_and_get_idea_integration(isolated_client, monkeypatch):
         "analyze_market_opportunity",
         lambda **kwargs: sample_mo,
     )
+    monkeypatch.setattr(
+        idea_routes,
+        "analyze_competitors",
+        lambda **kwargs: CompetitorAnalysisResult(status="completed"),
+    )
+    monkeypatch.setattr(
+        idea_routes,
+        "analyze_swot_risk",
+        lambda **kwargs: SwotRiskAnalysisResult(status="completed"),
+    )
 
     resp = isolated_client.post(
         "/api/ideas/submit",
@@ -633,6 +644,16 @@ def test_api_submit_surfaces_market_opportunity_failure(isolated_client, monkeyp
         raise MarketResearchUnavailableError("Tavily API failure")
 
     monkeypatch.setattr(idea_routes, "analyze_market_opportunity", _raise_research_err)
+    monkeypatch.setattr(
+        idea_routes,
+        "analyze_competitors",
+        lambda **kwargs: CompetitorAnalysisResult(status="insufficient_data"),
+    )
+    monkeypatch.setattr(
+        idea_routes,
+        "analyze_swot_risk",
+        lambda **kwargs: SwotRiskAnalysisResult(status="insufficient_data"),
+    )
 
     resp = isolated_client.post(
         "/api/ideas/submit",

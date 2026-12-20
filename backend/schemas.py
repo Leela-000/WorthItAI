@@ -1,5 +1,6 @@
-from typing import List, Literal, Optional
-from pydantic import BaseModel, Field
+﻿from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class IdeaCreate(BaseModel):
@@ -10,18 +11,16 @@ class IdeaResponse(BaseModel):
     id: int
     idea_text: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ---------------------------------------------------------------------------
 # Milestone 2: Market Opportunity & Customer Segmentation Shared Contracts
-# Designed to remain independent from Competitor Discovery & Comparison Agent
-# while enabling clean sequential orchestration.
 # ---------------------------------------------------------------------------
 
 class ExtractedIdeaInput(BaseModel):
     """Normalized extracted startup idea passed into Milestone 2 agents."""
+
     startup_name: Optional[str] = None
     industry: Optional[str] = None
     problem: Optional[str] = None
@@ -33,6 +32,7 @@ class ExtractedIdeaInput(BaseModel):
 
 class ResearchSource(BaseModel):
     """Preserved external web research source retrieved via Tavily."""
+
     title: str
     url: str
     content: str
@@ -68,6 +68,7 @@ class MarketDemand(BaseModel):
 
 class MarketMetricEstimate(BaseModel):
     """Single TAM / SAM / SOM figure only populated when evidence supports it."""
+
     value: Optional[float] = None
     display_value: Optional[str] = None
     unit: Optional[str] = None
@@ -78,7 +79,9 @@ class MarketMetricEstimate(BaseModel):
     source_url: Optional[str] = None
     source_date: Optional[str] = None
     assumptions: Optional[str] = None
-    evidence_status: Literal["supported", "partial", "insufficient_data"] = "insufficient_data"
+    evidence_status: Literal[
+        "supported", "partial", "insufficient_data"
+    ] = "insufficient_data"
 
 
 class MarketSize(BaseModel):
@@ -87,7 +90,9 @@ class MarketSize(BaseModel):
     som: Optional[MarketMetricEstimate] = None
     currency: Optional[str] = None
     methodology: Optional[str] = None
-    evidence_status: Literal["supported", "partial", "insufficient_data"] = "insufficient_data"
+    evidence_status: Literal[
+        "supported", "partial", "insufficient_data"
+    ] = "insufficient_data"
     explanation: str = "Insufficient reliable data to quantify TAM, SAM, or SOM."
 
 
@@ -115,7 +120,9 @@ class CustomerProfile(BaseModel):
 
 class WillingnessToPay(BaseModel):
     assessment: str = "Insufficient reliable pricing or willingness-to-pay evidence."
-    evidence_status: Literal["supported", "partial", "insufficient_data"] = "insufficient_data"
+    evidence_status: Literal[
+        "supported", "partial", "insufficient_data"
+    ] = "insufficient_data"
     source_url: Optional[str] = None
 
 
@@ -171,7 +178,10 @@ class MarketRecommendation(BaseModel):
 
 class MarketOpportunityResult(BaseModel):
     """Structured output contract for Market Opportunity & Customer Segmentation Agent."""
-    status: Literal["completed", "partial", "insufficient_data"] = "completed"
+
+    status: Literal[
+        "completed", "partial", "insufficient_data"
+    ] = "completed"
     market_overview: MarketOverview = Field(default_factory=MarketOverview)
     market_demand: MarketDemand = Field(default_factory=MarketDemand)
     market_size: MarketSize = Field(default_factory=MarketSize)
@@ -180,7 +190,9 @@ class MarketOpportunityResult(BaseModel):
     recommended_target_segment: Optional[RecommendedTargetSegment] = None
     market_opportunities: List[MarketEntryFactor] = Field(default_factory=list)
     market_barriers: List[MarketEntryFactor] = Field(default_factory=list)
-    market_entry_assessment: MarketEntryAssessment = Field(default_factory=MarketEntryAssessment)
+    market_entry_assessment: MarketEntryAssessment = Field(
+        default_factory=MarketEntryAssessment
+    )
     recommendations: List[MarketRecommendation] = Field(default_factory=list)
     sources: List[ResearchSource] = Field(default_factory=list)
     limitations: List[str] = Field(default_factory=list)
@@ -196,41 +208,32 @@ class MarketOpportunityRequest(BaseModel):
 class MarketOpportunityResponse(BaseModel):
     message: str
     idea_id: Optional[int] = None
-    market_opportunity_status: Literal["completed", "partial", "insufficient_data", "error"]
+    status: Optional[
+        Literal["completed", "partial", "insufficient_data", "error"]
+    ] = None
+    market_opportunity_status: Optional[
+        Literal["completed", "partial", "insufficient_data", "error"]
+    ] = None
     market_opportunity: Optional[MarketOpportunityResult] = None
     error: Optional[str] = None
 
 
 
+
 # ---------------------------------------------------------------------------
-# Milestone 2: Competitor Discovery and Comparison Shared Contracts
+# Competitor Discovery & Comparison Agent
+# Independent of Market Opportunity schemas. Optional segment context is
+# accepted so the two agents can run sequentially without sharing internals.
 # ---------------------------------------------------------------------------
 
 class CompetitorPricing(BaseModel):
+    """Pricing statement kept only when a retrieved source supports it."""
     summary: str = "Insufficient reliable pricing evidence in retrieved sources."
-    evidence_status: Literal[
-        "supported", "partial", "insufficient_data"
-    ] = "insufficient_data"
+    evidence_status: Literal["supported", "partial", "insufficient_data"] = "insufficient_data"
     source_url: Optional[str] = None
 
 
-class CompetitorEvidenceCell(BaseModel):
-    competitor_name: str
-    value: str
-
-
-class CompetitorComparisonRow(BaseModel):
-    dimension: str
-    cells: List[CompetitorEvidenceCell] = Field(default_factory=list)
-
-
-class CompetitorRecommendation(BaseModel):
-    title: str
-    action: str
-    priority: Literal["High", "Medium", "Low"] = "Medium"
-
-
-class Competitor(BaseModel):
+class CompetitorProfile(BaseModel):
     name: str
     website: Optional[str] = None
     category: Literal["direct", "indirect", "substitute"] = "direct"
@@ -244,13 +247,28 @@ class Competitor(BaseModel):
     evidence_sources: List[SourceReference] = Field(default_factory=list)
 
 
+class ComparisonCell(BaseModel):
+    competitor_name: str
+    value: str
+
+
+class ComparisonRow(BaseModel):
+    dimension: str
+    cells: List[ComparisonCell] = Field(default_factory=list)
+
+
+class CompetitorRecommendation(BaseModel):
+    title: str
+    action: str
+    priority: Literal["High", "Medium", "Low"] = "Medium"
+
+
 class CompetitorAnalysisResult(BaseModel):
-    status: Literal[
-        "completed", "partial", "insufficient_data"
-    ] = "completed"
-    competitors: List[Competitor] = Field(default_factory=list)
+    """Structured output contract for the Competitor Discovery & Comparison Agent."""
+    status: Literal["completed", "partial", "insufficient_data"] = "completed"
+    competitors: List[CompetitorProfile] = Field(default_factory=list)
     comparison_dimensions: List[str] = Field(default_factory=list)
-    comparison_rows: List[CompetitorComparisonRow] = Field(default_factory=list)
+    comparison_rows: List[ComparisonRow] = Field(default_factory=list)
     competitive_gaps: List[str] = Field(default_factory=list)
     threats: List[str] = Field(default_factory=list)
     recommendations: List[CompetitorRecommendation] = Field(default_factory=list)
@@ -259,35 +277,86 @@ class CompetitorAnalysisResult(BaseModel):
     research_queries_used: List[str] = Field(default_factory=list)
 
 
-# ---------------------------------------------------------------------------
-# Milestone 3: Conversational Advisor shared contracts
-# ---------------------------------------------------------------------------
-
-class ConversationMessage(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str = Field(min_length=1, max_length=4000)
-
-
-class ConversationRequest(BaseModel):
-    """Conversation request. Research is optional and future-agent friendly."""
-    question: str = Field(min_length=1, max_length=4000)
+class CompetitorAnalysisRequest(BaseModel):
     idea_id: Optional[int] = None
-    user_id: Optional[str] = Field(default=None, max_length=200)
-    session_id: Optional[str] = Field(default=None, max_length=200)
-    startup_idea: Optional[dict] = None
-    research_context: Optional[dict] = None
-    conversation_history: Optional[List[ConversationMessage]] = None
+    extracted_details: ExtractedIdeaInput
+    customer_segments: Optional[List[CustomerSegment]] = None
+    recommended_target_segment: Optional[RecommendedTargetSegment] = None
+    existing_sources: Optional[List[dict]] = None
+    existing_web_results: Optional[List[dict]] = None
 
 
-class ConversationReference(BaseModel):
+class CompetitorAnalysisResponse(BaseModel):
+    message: str
+    idea_id: Optional[int] = None
+    competitor_analysis_status: Literal["completed", "partial", "insufficient_data", "error"]
+    competitor_analysis: Optional[CompetitorAnalysisResult] = None
+    error: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# SWOT & Risk Analysis Agent
+# Independent of the Market Opportunity and Competitor Analysis schemas.
+# Those results are accepted as upstream context; they are not redefined here.
+# ---------------------------------------------------------------------------
+
+class SwotFinding(BaseModel):
+    """One grounded SWOT statement."""
+    finding: str
+    explanation: str
+    evidence_sources: List[SourceReference] = Field(default_factory=list)
+
+
+class SwotRisk(BaseModel):
+    """One grounded risk and a mitigation that does not introduce new facts."""
+    risk: str
+    category: Literal[
+        "market",
+        "competitive",
+        "financial",
+        "operational",
+        "technical",
+        "regulatory",
+        "execution",
+    ] = "operational"
+    likelihood: Literal["High", "Medium", "Low"] = "Medium"
+    impact: Literal["High", "Medium", "Low"] = "Medium"
+    severity: Literal["High", "Medium", "Low"] = "Medium"
+    mitigation: str = "No source-backed mitigation was identified."
+    evidence_sources: List[SourceReference] = Field(default_factory=list)
+
+
+class SwotRecommendation(BaseModel):
     title: str
-    url: str
+    action: str
+    priority: Literal["High", "Medium", "Low"] = "Medium"
 
 
-class ConversationResponse(BaseModel):
-    agent: Literal["Conversational Advisor"]
-    status: Literal["success"]
-    answer: str
-    session_id: str
-    unavailable_research: List[str] = Field(default_factory=list)
-    references: List[ConversationReference] = Field(default_factory=list)
+class SwotRiskAnalysisResult(BaseModel):
+    """Structured output contract for the SWOT & Risk Analysis Agent."""
+    status: Literal["completed", "partial", "insufficient_data"] = "completed"
+    strengths: List[SwotFinding] = Field(default_factory=list)
+    weaknesses: List[SwotFinding] = Field(default_factory=list)
+    opportunities: List[SwotFinding] = Field(default_factory=list)
+    threats: List[SwotFinding] = Field(default_factory=list)
+    risks: List[SwotRisk] = Field(default_factory=list)
+    recommendations: List[SwotRecommendation] = Field(default_factory=list)
+    sources: List[ResearchSource] = Field(default_factory=list)
+    limitations: List[str] = Field(default_factory=list)
+
+
+class SwotRiskAnalysisRequest(BaseModel):
+    idea_id: Optional[int] = None
+    extracted_details: ExtractedIdeaInput
+    market_opportunity: Optional[MarketOpportunityResult] = None
+    competitor_analysis: Optional[CompetitorAnalysisResult] = None
+    existing_sources: Optional[List[dict]] = None
+    existing_web_results: Optional[List[dict]] = None
+
+
+class SwotRiskAnalysisResponse(BaseModel):
+    message: str
+    idea_id: Optional[int] = None
+    swot_risk_analysis_status: Literal["completed", "partial", "insufficient_data", "error"]
+    swot_risk_analysis: Optional[SwotRiskAnalysisResult] = None
+    error: Optional[str] = None

@@ -1,5 +1,5 @@
 """
-Milestone 2 – Market Opportunity and Customer Segmentation Agent.
+Milestone 2 â€“ Market Opportunity and Customer Segmentation Agent.
 
 Independent agent interface designed for WorthIt AI's orchestration pipeline
 and compatible with sequential execution alongside the Competitor Discovery
@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import re
+from urllib.parse import urlsplit, urlunsplit
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -707,54 +708,3 @@ def analyze_market_opportunity(
         research_limitations=research_limitations,
         is_partial=is_partial,
     )
-
-
-
-def test_market_size_validates_tam_sam_som_independently():
-    payload = _valid_b2c_payload()
-
-    payload["market_size"]["sam"] = {
-        "value": 45.0,
-        "display_value": "$45B",
-        "unit": "USD billions",
-        "currency": "USD",
-        "year": "2025",
-        "geographic_scope": "North America",
-        "source_title": "U.S. Department of Education Digital Learning Survey",
-        "source_url": "https://www.ed.gov/digital-learning-survey",
-        "source_date": "2025-01-15",
-        "assumptions": "Segment estimate supported by the cited source.",
-        "evidence_status": "supported",
-    }
-
-    payload["market_size"]["som"] = {
-        "value": 2.0,
-        "display_value": "$2B",
-        "unit": "USD billions",
-        "currency": "USD",
-        "year": "2025",
-        "geographic_scope": "North America",
-        "source_title": "Unverified SOM Report",
-        "source_url": "https://fake.example.com/som",
-        "source_date": "2025-01-01",
-        "assumptions": "Unverified estimate.",
-        "evidence_status": "supported",
-    }
-
-    result = analyze_market_opportunity(
-        extracted_details={
-            "industry": "Education & Learning",
-            "problem": "Students struggle with unstructured study.",
-            "solution": "AI study planner.",
-            "target_audience": "College students",
-        },
-        search_fn=lambda q, **kw: _sample_sources(),
-        llm_client=_make_fake_groq_client(payload),
-    )
-
-    assert result.market_size.tam is not None
-    assert result.market_size.sam is not None
-    assert result.market_size.som is None
-    assert result.market_size.evidence_status == "partial"
-    assert any("SOM" in item for item in result.limitations)
-

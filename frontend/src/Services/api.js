@@ -249,21 +249,21 @@ export async function generateGTMStrategy({
     "Go-To-Market strategy generation failed."
   );
 
-  const data = await response.json().catch(() => ({}));
+  // const data = await response.json().catch(() => ({}));
 
-  if (!response.ok) {
-    const detail = data.detail;
+  // if (!response.ok) {
+  //   const detail = data.detail;
 
-    const errorMessage = Array.isArray(detail)
-      ? detail.map((item) => item.msg).join(", ")
-      : typeof detail === "object" && detail !== null
-        ? detail.message || "MVP recommendation failed."
-        : detail || data.message || "MVP recommendation failed.";
+  //   const errorMessage = Array.isArray(detail)
+  //     ? detail.map((item) => item.msg).join(", ")
+  //     : typeof detail === "object" && detail !== null
+  //       ? detail.message || "MVP recommendation failed."
+  //       : detail || data.message || "MVP recommendation failed.";
 
-    throw new Error(errorMessage);
-  }
+  //   throw new Error(errorMessage);
+  // }
 
-  return data;
+  // return data;
 }
 export async function runSwotRiskAnalysis({
   ideaId = null,

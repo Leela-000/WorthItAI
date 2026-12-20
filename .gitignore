@@ -39,3 +39,6 @@ Thumbs.db
 backend/test_json.py
 backend/routes/idea_routes_original.txt
 backend/routes/varun_routes_backup.txt
+
+# Temporary virtual environment
+backend/venv_new/

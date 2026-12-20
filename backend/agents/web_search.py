@@ -25,7 +25,7 @@ def _get_tavily_client() -> TavilyClient:
     global client
     if client is not None:
         return client
-    api_key = os.getenv("TAVILY_API_KEY")
+    api_key = (os.getenv("TAVILY_API_KEY") or "").strip()
     if not api_key:
         raise TavilySearchError("Tavily API key is not configured.")
     client = TavilyClient(api_key=api_key)
@@ -48,7 +48,11 @@ def classify_source_credibility(url: Optional[str]) -> str:
     if not domain:
         return "web_source"
 
-    gov_markers = (".gov", ".gov.", ".mil", "europa.eu", "who.int", "un.org", "oecd.org", "worldbank.org", "imf.org", "census.gov", "bls.gov", "sba.gov", "rbi.org.in", "data.gov")
+    gov_markers = (
+        ".gov", ".gov.", ".mil", "europa.eu", "who.int", "un.org", "oecd.org",
+        "worldbank.org", "imf.org", "census.gov", "bls.gov", "sba.gov",
+        "rbi.org.in", "data.gov", "nces.ed.gov", "statcan.gc.ca", "ons.gov.uk",
+    )
     if any(m in domain for m in gov_markers):
         return "government_official"
 
@@ -61,7 +65,9 @@ def classify_source_credibility(url: Optional[str]) -> str:
         "forrester.com", "deloitte.com", "pwc.com", "bcg.com", "kpmg.com",
         "ey.com", "accenture.com", "grandviewresearch.com", "marketsandmarkets.com",
         "ibisworld.com", "cbinsights.com", "pitchbook.com", "idc.com", "nielsen.com",
-        "weforum.org", "nasscom.in", "ibef.org",
+        "weforum.org", "nasscom.in", "ibef.org", "fortunebusinessinsights.com",
+        "mordorintelligence.com", "precedenceresearch.com", "imarcgroup.com",
+        "alliedmarketresearch.com", "verifiedmarketresearch.com",
     )
     if any(m in domain for m in research_markers):
         return "research_org"

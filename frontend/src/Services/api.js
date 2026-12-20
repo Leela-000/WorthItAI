@@ -1,30 +1,130 @@
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "");
+const DEFAULT_API_BASE_URL = import.meta.env.DEV
+  ? "http://127.0.0.1:8000"
+  : "https://worthitai.onrender.com";
 
-export async function submitIdea(ideaText) {
+function normalizeBaseUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== "string") return "";
+  return rawUrl
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/api(?:\/ideas)?$/i, "");
+}
+
+const API_BASE_URL =
+  normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL) || DEFAULT_API_BASE_URL;
+
+export class ApiError extends Error {
+  constructor(message, { type = "unknown", status = null, detail = null } = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.type = type;
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+function formatErrorDetail(detail, fallbackMessage) {
+  if (!detail) return fallbackMessage;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((item) => (typeof item === "string" ? item : item?.msg))
+      .filter(Boolean);
+    return msgs.length > 0 ? msgs.join("; ") : fallbackMessage;
+  }
+  if (typeof detail === "object") {
+    const base = detail.message || detail.detail || detail.error;
+    if (Array.isArray(detail.missing_fields) && detail.missing_fields.length > 0) {
+      return `${base || "Missing required fields"}: ${detail.missing_fields.join(", ")}`;
+    }
+    if (typeof base === "string") return base;
+  }
+  return fallbackMessage;
+}
+
+async function requestJson(path, options, fallbackMessage) {
   if (!API_BASE_URL) {
-    throw new Error("Backend API URL is not configured.");
+    throw new ApiError("Backend API URL is not configured.", { type: "config" });
   }
 
-  const response = await fetch(`${API_BASE_URL}/api/ideas/submit`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      idea_text: ideaText,
-    }),
-  });
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  let response;
 
-  const data = await response.json().catch(() => ({}));
+  try {
+    response = await fetch(`${API_BASE_URL}${normalizedPath}`, options);
+  } catch (err) {
+    throw new ApiError(
+      "Unable to connect to the backend server (network or CORS error). If the server is starting up, please wait a few seconds and retry.",
+      { type: "network", detail: err?.message || String(err) }
+    );
+  }
+
+  let rawText = "";
+  try {
+    rawText = await response.text();
+  } catch {
+    throw new ApiError(
+      `${fallbackMessage} (Failed to read server response, HTTP ${response.status}).`,
+      { type: "network", status: response.status }
+    );
+  }
+
+  let data = null;
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      if (!response.ok) {
+        throw new ApiError(
+          `${fallbackMessage} (Server returned HTTP ${response.status}).`,
+          { type: "http", status: response.status }
+        );
+      }
+      throw new ApiError(
+        "The backend returned an unexpected non-JSON response. Please try again.",
+        { type: "invalid_json", status: response.status }
+      );
+    }
+  }
 
   if (!response.ok) {
-    throw new Error(
-      data.detail || data.message || "Unable to analyse your idea."
+    const rawDetail = data && (data.detail ?? data.message ?? data.error);
+    const serverMessage = formatErrorDetail(
+      rawDetail,
+      `${fallbackMessage} (HTTP ${response.status}).`
+    );
+    throw new ApiError(serverMessage, {
+      type: "http",
+      status: response.status,
+      detail: data,
+    });
+  }
+
+  if (!data || typeof data !== "object") {
+    throw new ApiError(
+      "The backend returned an empty or invalid JSON payload.",
+      { type: "invalid_json", status: response.status }
     );
   }
 
   return data;
+}
+
+export async function submitIdea(ideaText) {
+  return requestJson(
+    "/api/ideas/submit",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        idea_text: ideaText,
+      }),
+    },
+    "Unable to analyse your idea."
+  );
 }
 
 export async function runMarketOpportunity({
@@ -32,85 +132,59 @@ export async function runMarketOpportunity({
   extractedDetails,
   existingWebResults = null,
 }) {
-  if (!API_BASE_URL) {
-    throw new Error("Backend API URL is not configured.");
-  }
-
-  const response = await fetch(`${API_BASE_URL}/api/ideas/market-opportunity`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      idea_id: ideaId,
-      extracted_details: extractedDetails,
-      existing_web_results: existingWebResults,
-    }),
-  });
-
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(
-      data.detail || data.message || "Market opportunity analysis failed."
-    );
-  }
-
-  return data;
-}
-export async function runCompetitorAnalysis(ideaId) {
-  if (!API_BASE_URL) {
-    throw new Error("Backend API URL is not configured.");
-  }
-
-  if (!ideaId) {
-    throw new Error("Idea ID is required for competitor analysis.");
-  }
-
-  const response = await fetch(
-    `${API_BASE_URL}/api/ideas/${ideaId}/competitor-analysis`,
+  return requestJson(
+    "/api/ideas/market-opportunity",
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
       },
-    }
+      body: JSON.stringify({
+        idea_id: ideaId,
+        extracted_details: extractedDetails,
+        existing_web_results: existingWebResults,
+      }),
+    },
+    "Market opportunity analysis failed."
   );
+}
 
-  const data = await response.json().catch(() => ({}));
+export async function runCompetitorAnalysis(ideaId) {
+  if (!ideaId) {
+    throw new ApiError("Idea ID is required for competitor analysis.", {
+      type: "config",
+    });
+  }
 
-  if (!response.ok) {
-    throw new Error(
-      data.detail || "Competitor analysis failed."
+  return requestJson(
+    `/api/ideas/${ideaId}/competitor-analysis`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+    },
+    "Competitor analysis failed."
+  );
+}
+
+export async function generateMVPRecommendations({
+  extractedDetails,
+  customerSegments = null,
+  recommendedTargetSegment = null,
+  marketOpportunity = null,
+  marketDemand = null,
+  competitorAnalysis = null,
+}) {
+  if (!extractedDetails || typeof extractedDetails !== "object") {
+    throw new ApiError(
+      "Startup idea details are required for MVP recommendations.",
+      { type: "validation" }
     );
   }
 
-  return data;
-}
-// =====================================================
-// MVP FEATURE RECOMMENDATION API CONFIGURATION
-// =====================================================
-
-const MVP_API_BASE_URL =
-  import.meta.env.VITE_MVP_API_BASE_URL?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8001";
-
-
-// =====================================================
-// GENERATE MVP FEATURE RECOMMENDATIONS
-// =====================================================
-
-export async function runMVPRecommendation({
-  extractedDetails,
-  marketOpportunity = null,
-  competitorAnalysis = null,
-}) {
-  if (!extractedDetails) {
-    throw new Error("Extracted startup details are required.");
-  }
-
-  const response = await fetch(
-    `${MVP_API_BASE_URL}/api/mvp/recommendations`,
+  return requestJson(
+    "/api/mvp/recommendations",
     {
       method: "POST",
       headers: {
@@ -118,16 +192,61 @@ export async function runMVPRecommendation({
       },
       body: JSON.stringify({
         extracted_details: extractedDetails,
-        customer_segments:
-          marketOpportunity?.customer_segments || null,
-        recommended_target_segment:
-          marketOpportunity?.recommended_target_segment || null,
+        customer_segments: customerSegments,
+        recommended_target_segment: recommendedTargetSegment,
         market_opportunity: marketOpportunity,
-        market_demand:
-          marketOpportunity?.market_demand || null,
+        market_demand: marketDemand,
         competitor_analysis: competitorAnalysis,
       }),
-    }
+    },
+    "MVP feature recommendation generation failed."
+  );
+}
+
+export async function generateGTMStrategy({
+  ideaId = null,
+  extractedDetails,
+  marketOverview = null,
+  marketDemand = null,
+  marketSize = null,
+  marketOpportunity = null,
+  customerSegments = null,
+  recommendedTargetSegment = null,
+  competitorAnalysis = null,
+  mvpRecommendations = null,
+  swotAnalysis = null,
+  existingSources = null,
+}) {
+  if (!extractedDetails || typeof extractedDetails !== "object") {
+    throw new ApiError(
+      "Startup idea details are required for Go-To-Market strategy.",
+      { type: "validation" }
+    );
+  }
+
+  return requestJson(
+    "/api/gtm/generate",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        idea_id: ideaId,
+        extracted_details: extractedDetails,
+        market_overview: marketOverview,
+        market_demand: marketDemand,
+        market_size: marketSize,
+        market_opportunity: marketOpportunity,
+        customer_segments: customerSegments,
+        recommended_target_segment: recommendedTargetSegment,
+        competitor_analysis: competitorAnalysis,
+        mvp_recommendations: mvpRecommendations,
+        swot_analysis: swotAnalysis,
+        existing_sources: existingSources,
+      }),
+    },
+    "Go-To-Market strategy generation failed."
   );
 
   const data = await response.json().catch(() => ({}));

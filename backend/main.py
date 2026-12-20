@@ -1,11 +1,29 @@
-﻿from fastapi import FastAPI
+﻿import logging
+from pathlib import Path
+
+from dotenv import load_dotenv
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+# Load backend/.env before importing routes/agents so clients see configured keys
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 from database import engine, Base
+from gtm_module.database import Base as GTMBase, engine as gtm_engine
+from gtm_module import models as gtm_models  # noqa: F401 - ensure GTM table is registered on GTMBase
+from gtm_module.routes import router as gtm_router
+from mvp_module.database import Base as MVPBase, engine as mvp_engine
+from mvp_module import models as mvp_models  # noqa: F401 - ensure MVP table is registered on MVPBase
+from mvp_module.routes import router as mvp_router
 from routes.idea_routes import router as idea_router
 
-# Create database tables
+logger = logging.getLogger(__name__)
+
+# Create database tables (preserve existing Milestone 2 DB and initialize MVP & GTM DBs)
 Base.metadata.create_all(bind=engine)
+MVPBase.metadata.create_all(bind=mvp_engine)
+GTMBase.metadata.create_all(bind=gtm_engine)
 
 app = FastAPI(title="WorthIt AI")
 
@@ -13,21 +31,30 @@ app = FastAPI(title="WorthIt AI")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-    "http://localhost:5173",
-    "http://localhost:5174",
-    "http://localhost:5175",
-    "http://localhost:5176",
-    "http://127.0.0.1:5173",
-    "http://127.0.0.1:5174",
-    "http://127.0.0.1:5175",
-    "http://127.0.0.1:5176",
-    "https://worth-it-ai.vercel.app"
-],
-    allow_origin_regex=r"https://worth-it-[a-z0-9]+-innovexa-06fc\.vercel\.app",
+        "https://worth-it-ai.vercel.app",
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://localhost:5175",
+        "http://localhost:5176",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:5174",
+        "http://127.0.0.1:5175",
+        "http://127.0.0.1:5176",
+    ],
+    allow_origin_regex=r"https://worth-it-[a-z0-9-]+(-innovexa-06fc)?\.vercel\.app",
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected internal server error occurred."},
+    )
 
 # Register API routes
 app.include_router(
@@ -35,6 +62,8 @@ app.include_router(
     prefix="/api/ideas",
     tags=["Ideas"]
 )
+app.include_router(mvp_router)
+app.include_router(gtm_router)
 
 
 @app.get("/")

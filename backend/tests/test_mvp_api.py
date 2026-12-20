@@ -5,7 +5,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from mvp_module.main import app
+from main import app
 from mvp_module.database import Base, get_db
 from mvp_module.models import MVPRecommendation
 

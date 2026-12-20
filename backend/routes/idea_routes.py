@@ -1,3 +1,4 @@
+
 import json
 import logging
 
@@ -29,6 +30,7 @@ from agents.idea_extraction import (
     extract_idea,
 )
 from agents.web_search import search_web
+from agents.competitor_analysis import analyze_competitors
 from agents.market_analysis import analyze_market
 
 from agents.market_opportunity import (

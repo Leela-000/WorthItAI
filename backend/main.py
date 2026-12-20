@@ -17,6 +17,7 @@ from mvp_module.database import Base as MVPBase, engine as mvp_engine
 from mvp_module import models as mvp_models  # noqa: F401 - ensure MVP table is registered on MVPBase
 from mvp_module.routes import router as mvp_router
 from routes.idea_routes import router as idea_router
+from routes.conversation_routes import router as conversation_router
 
 logger = logging.getLogger(__name__)
 

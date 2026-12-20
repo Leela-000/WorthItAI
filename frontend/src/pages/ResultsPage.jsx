@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import {
   AlertCircle,
-  AlertTriangle,
   ArrowRight,
   Award,
   BarChart3,
@@ -28,7 +27,6 @@ import {
   runCompetitorAnalysis,
   generateMVPRecommendations,
   generateGTMStrategy,
-  runMVPRecommendation,
   runSwotRiskAnalysis,
 } from '../Services/api'
 
@@ -52,7 +50,6 @@ const NAV_SECTIONS = [
   { id: 'mo-trends', label: 'Market Trends', icon: Compass },
   { id: 'mo-entry', label: 'Opportunities & Barriers', icon: ShieldAlert },
   { id: 'mo-recommendations', label: 'Recommendations', icon: Target },
-  { id: 'mvp-recommendations', label: 'MVP Feature Plan', icon: Rocket },
   { id: 'gtm-strategy', label: 'Go-To-Market Plan', icon: Compass },
   { id: 'mo-sources', label: 'Research Sources', icon: BookOpen },
   { id: 'raw-search', label: 'Initial Tavily Search', icon: Search },
@@ -60,6 +57,7 @@ const NAV_SECTIONS = [
 
 function canonicalSourceKey(url) {
   if (!url || typeof url !== 'string') return ''
+
   try {
     const parsed = new URL(url.trim())
     const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
@@ -72,6 +70,7 @@ function canonicalSourceKey(url) {
 
 function getSourceDomain(url, fallback) {
   if (fallback) return fallback
+
   try {
     return new URL(url).hostname.replace(/^www\./, '')
   } catch {
@@ -84,8 +83,10 @@ function buildOrganizedSources(marketOpportunity, competitorAnalysis) {
   const compSources = competitorAnalysis?.sources || []
 
   const metaByUrl = {}
+
   ;[...moSources, ...compSources].forEach((src) => {
     const key = canonicalSourceKey(src?.url)
+
     if (key && !metaByUrl[key]) {
       metaByUrl[key] = src
     }
@@ -97,65 +98,120 @@ function buildOrganizedSources(marketOpportunity, competitorAnalysis) {
 
     const pushItem = (raw) => {
       if (!raw) return
+
       const url = typeof raw === 'string' ? raw : raw.url
       if (!url) return
+
       const key = canonicalSourceKey(url)
       if (!key || seen.has(key)) return
+
       seen.add(key)
 
       const meta = metaByUrl[key] || {}
+
       list.push({
         url,
-        title: (typeof raw === 'object' && raw.title) || meta.title || getSourceDomain(url) || 'External Source',
-        domain: getSourceDomain(url, (typeof raw === 'object' && raw.source) || meta.source),
-        content: (typeof raw === 'object' && raw.content) || meta.content || '',
-        published_date: (typeof raw === 'object' && raw.published_date) || meta.published_date || null,
-        credibility_tier: (typeof raw === 'object' && raw.credibility_tier) || meta.credibility_tier || null,
+        title:
+          (typeof raw === 'object' && raw.title) ||
+          meta.title ||
+          getSourceDomain(url) ||
+          'External Source',
+        domain: getSourceDomain(
+          url,
+          (typeof raw === 'object' && raw.source) || meta.source
+        ),
+        content:
+          (typeof raw === 'object' && raw.content) || meta.content || '',
+        published_date:
+          (typeof raw === 'object' && raw.published_date) ||
+          meta.published_date ||
+          null,
+        credibility_tier:
+          (typeof raw === 'object' && raw.credibility_tier) ||
+          meta.credibility_tier ||
+          null,
       })
     }
 
     urls.forEach(pushItem)
     fallbackItems.forEach(pushItem)
+
     return list
   }
 
   // 1. TAM/SAM/SOM Sources
   const marketSize = marketOpportunity?.market_size || {}
   const tamSamSomRefs = []
+
   ;['tam', 'sam', 'som'].forEach((tier) => {
     const metric = marketSize[tier]
+
     if (!metric) return
+
     if (metric.source_url) {
-      tamSamSomRefs.push({ url: metric.source_url, title: metric.source_title })
+      tamSamSomRefs.push({
+        url: metric.source_url,
+        title: metric.source_title,
+      })
     }
-    ;(metric.input_sources || []).forEach((ref) => tamSamSomRefs.push(ref))
+
+    ;(metric.input_sources || []).forEach((ref) =>
+      tamSamSomRefs.push(ref)
+    )
   })
+
   const tamSamSomSources = collectGroup(tamSamSomRefs)
 
   // 2. Customer Segmentation Evidence
   const segRefs = []
+
   ;(marketOpportunity?.customer_segments || []).forEach((seg) => {
     if (seg?.willingness_to_pay?.source_url) {
-      segRefs.push({ url: seg.willingness_to_pay.source_url })
+      segRefs.push({
+        url: seg.willingness_to_pay.source_url,
+      })
     }
-    ;(seg?.evidence_sources || []).forEach((ref) => segRefs.push(ref))
+
+    ;(seg?.evidence_sources || []).forEach((ref) =>
+      segRefs.push(ref)
+    )
   })
-  ;(marketOpportunity?.recommended_target_segment?.evidence_sources || []).forEach((ref) => segRefs.push(ref))
+
+  ;(
+    marketOpportunity?.recommended_target_segment?.evidence_sources || []
+  ).forEach((ref) => segRefs.push(ref))
+
   const segmentationSources = collectGroup(segRefs)
 
-  // 3. Market Opportunity Research (remaining & overview/demand/trend/entry sources)
+  // 3. Market Opportunity Research
   const moRefs = [
     ...(marketOpportunity?.market_overview?.supporting_sources || []),
-    ...(marketOpportunity?.market_demand?.evidence_of_demand || []).map((ev) => ({
-      url: ev.source_url,
-      title: ev.source_title,
-      content: ev.claim,
-    })),
-    ...(marketOpportunity?.market_trends || []).flatMap((t) => t.supporting_sources || []),
-    ...(marketOpportunity?.market_opportunities || []).flatMap((f) => f.supporting_sources || []),
-    ...(marketOpportunity?.market_barriers || []).flatMap((f) => f.supporting_sources || []),
-    ...(marketOpportunity?.recommendations || []).flatMap((r) => r.supporting_sources || []),
+
+    ...(marketOpportunity?.market_demand?.evidence_of_demand || []).map(
+      (ev) => ({
+        url: ev.source_url,
+        title: ev.source_title,
+        content: ev.claim,
+      })
+    ),
+
+    ...(marketOpportunity?.market_trends || []).flatMap(
+      (t) => t.supporting_sources || []
+    ),
+
+    ...(marketOpportunity?.market_opportunities || []).flatMap(
+      (f) => f.supporting_sources || []
+    ),
+
+    ...(marketOpportunity?.market_barriers || []).flatMap(
+      (f) => f.supporting_sources || []
+    ),
+
+    ...(marketOpportunity?.recommendations || []).flatMap(
+      (r) => r.supporting_sources || []
+    ),
   ]
+
   const marketOpportunitySources = collectGroup(moRefs, moSources)
 
   // 4. Competitor Research
@@ -164,33 +220,41 @@ function buildOrganizedSources(marketOpportunity, competitorAnalysis) {
       ...(c.source_urls || []),
       c.pricing?.pricing_source_url,
     ]),
-    ...(competitorAnalysis?.market_gaps || []).flatMap((g) => g.source_urls || []),
+
+    ...(competitorAnalysis?.market_gaps || []).flatMap(
+      (g) => g.source_urls || []
+    ),
   ]
+
   const competitorSources = collectGroup(compRefs, compSources)
 
   return [
     {
       id: 'src-market-opportunity',
       title: '1. Market Opportunity Research',
-      subtitle: 'Industry landscape, demand signals, trends, opportunities, and entry barriers.',
+      subtitle:
+        'Industry landscape, demand signals, trends, opportunities, and entry barriers.',
       items: marketOpportunitySources,
     },
     {
       id: 'src-customer-segmentation',
       title: '2. Customer Segmentation Evidence',
-      subtitle: 'Sources supporting target customer profiles, needs, and willingness to pay.',
+      subtitle:
+        'Sources supporting target customer profiles, needs, and willingness to pay.',
       items: segmentationSources,
     },
     {
       id: 'src-tam-sam-som',
       title: '3. TAM / SAM / SOM Sources',
-      subtitle: 'Market reports, population figures, and pricing inputs used for sizing.',
+      subtitle:
+        'Market reports, population figures, and pricing inputs used for sizing.',
       items: tamSamSomSources,
     },
     {
       id: 'src-competitor',
       title: '4. Competitor Research',
-      subtitle: 'Sources verifying competitor products, pricing, and market gaps.',
+      subtitle:
+        'Sources verifying competitor products, pricing, and market gaps.',
       items: competitorSources,
     },
   ]
@@ -220,7 +284,9 @@ export default function ResultsPage() {
   const [mvpRecommendation, setMvpRecommendation] = useState(
     analysisResult?.mvp_recommendation || null
   )
+
   const [mvpLoading, setMvpLoading] = useState(false)
+
   const [mvpError, setMvpError] = useState(
     analysisResult?.mvp_recommendation_error || null
   )
@@ -228,12 +294,12 @@ export default function ResultsPage() {
   const [gtmData, setGtmData] = useState(
     analysisResult?.gtm_strategy_response || null
   )
+
   const [gtmLoading, setGtmLoading] = useState(false)
+
   const [gtmError, setGtmError] = useState(
     analysisResult?.gtm_strategy_error || null
   )
-  const [isGeneratingMVP, setIsGeneratingMVP] = useState(false)
-  const [mvpError, setMvpError] = useState(null)
 
   useEffect(() => {
     if (!analysisResult) {
@@ -242,13 +308,27 @@ export default function ResultsPage() {
   }, [analysisResult, navigate])
 
   useEffect(() => {
-    setCompetitorAnalysis(analysisResult?.competitor_analysis || null)
-    setCompetitorStatus(analysisResult?.competitor_analysis_status || null)
-    setCompetitorError(analysisResult?.competitor_analysis_error || null)
-    setMvpRecommendation(analysisResult?.mvp_recommendation || null)
-    setMvpError(analysisResult?.mvp_recommendation_error || null)
-    setGtmData(analysisResult?.gtm_strategy_response || null)
-    setGtmError(analysisResult?.gtm_strategy_error || null)
+    setCompetitorAnalysis(
+      analysisResult?.competitor_analysis || null
+    )
+    setCompetitorStatus(
+      analysisResult?.competitor_analysis_status || null
+    )
+    setCompetitorError(
+      analysisResult?.competitor_analysis_error || null
+    )
+    setMvpRecommendation(
+      analysisResult?.mvp_recommendation || null
+    )
+    setMvpError(
+      analysisResult?.mvp_recommendation_error || null
+    )
+    setGtmData(
+      analysisResult?.gtm_strategy_response || null
+    )
+    setGtmError(
+      analysisResult?.gtm_strategy_error || null
+    )
   }, [analysisResult])
 
   if (!analysisResult) return null
@@ -256,15 +336,21 @@ export default function ResultsPage() {
   const extracted = analysisResult.extracted_details || {}
   const results = analysisResult.web_search_results || []
 
-  const marketOpportunity = analysisResult.market_opportunity || null
+  const marketOpportunity =
+    analysisResult.market_opportunity || null
+
   const marketOpportunityStatus =
     analysisResult.market_opportunity_status || null
+
   const marketOpportunityError =
     analysisResult.market_opportunity_error || null
 
-  const swotRiskAnalysis = analysisResult.swot_risk_analysis || null
+  const swotRiskAnalysis =
+    analysisResult.swot_risk_analysis || null
+
   const swotRiskAnalysisStatus =
     analysisResult.swot_risk_analysis_status || null
+
   const swotRiskAnalysisError =
     analysisResult.swot_risk_analysis_error || null
 
@@ -275,7 +361,10 @@ export default function ResultsPage() {
 
   async function handleRetryMarketOpportunity() {
     setIsRetrying(true)
-    updateAnalysisResult({ market_opportunity_error: null })
+
+    updateAnalysisResult({
+      market_opportunity_error: null,
+    })
 
     try {
       const response = await runMarketOpportunity({
@@ -286,7 +375,8 @@ export default function ResultsPage() {
 
       updateAnalysisResult({
         market_opportunity: response.market_opportunity,
-        market_opportunity_status: response.market_opportunity_status,
+        market_opportunity_status:
+          response.market_opportunity_status,
         market_opportunity_error: response.error || null,
       })
     } catch (error) {
@@ -294,7 +384,8 @@ export default function ResultsPage() {
         market_opportunity: null,
         market_opportunity_status: 'error',
         market_opportunity_error:
-          error.message || 'Unable to complete market opportunity analysis.',
+          error.message ||
+          'Unable to complete market opportunity analysis.',
       })
     } finally {
       setIsRetrying(false)
@@ -303,7 +394,9 @@ export default function ResultsPage() {
 
   async function handleRetryCompetitorAnalysis() {
     if (!analysisResult.idea_id) {
-      setCompetitorError('Idea ID is missing. Please submit your idea again.')
+      setCompetitorError(
+        'Idea ID is missing. Please submit your idea again.'
+      )
       return
     }
 
@@ -311,9 +404,13 @@ export default function ResultsPage() {
     setCompetitorError(null)
 
     try {
-      const response = await runCompetitorAnalysis(analysisResult.idea_id)
+      const response = await runCompetitorAnalysis(
+        analysisResult.idea_id
+      )
 
-      const newCompetitorAnalysis = response.competitor_analysis || null
+      const newCompetitorAnalysis =
+        response.competitor_analysis || null
+
       const newCompetitorStatus =
         response.competitor_analysis_status || 'completed'
 
@@ -328,14 +425,17 @@ export default function ResultsPage() {
       })
     } catch (error) {
       setCompetitorStatus('error')
+
       setCompetitorError(
-        error.message || 'Unable to complete competitor analysis.'
+        error.message ||
+          'Unable to complete competitor analysis.'
       )
 
       updateAnalysisResult({
         competitor_analysis_status: 'error',
         competitor_analysis_error:
-          error.message || 'Unable to complete competitor analysis.',
+          error.message ||
+          'Unable to complete competitor analysis.',
       })
     } finally {
       setIsRetryingCompetitors(false)
@@ -348,58 +448,69 @@ export default function ResultsPage() {
     industry: extracted.industry || idea.industry || '',
     problem: extracted.problem || idea.problem || '',
     solution: extracted.solution || idea.solution || '',
-    target_audience: extracted.target_audience || idea.audience || '',
+    target_audience:
+      extracted.target_audience || idea.audience || '',
     summary: extracted.summary || idea.description || '',
   }
 
   const hasValidMVPInputs = Boolean(
     mvpDetailsForRequest.problem?.trim() &&
       mvpDetailsForRequest.solution?.trim() &&
-      (mvpDetailsForRequest.target_audience?.trim() ||
-        mvpDetailsForRequest.target_customer?.trim()) &&
-      (mvpDetailsForRequest.summary?.trim() ||
-        mvpDetailsForRequest.idea_text?.trim())
+      (
+        mvpDetailsForRequest.target_audience?.trim() ||
+        mvpDetailsForRequest.target_customer?.trim()
+      ) &&
+      (
+        mvpDetailsForRequest.summary?.trim() ||
+        mvpDetailsForRequest.idea_text?.trim()
+      )
   )
 
+  // Generate MVP Recommendations
   async function handleGenerateMVPRecommendations() {
     if (mvpLoading) return
 
     if (!hasValidMVPInputs) {
       setMvpError(
         'Startup idea details (problem, solution, target audience, and summary) are incomplete. Please review or edit your idea details first.'
-  async function handleGenerateMVP() {
-    if (!extracted || Object.keys(extracted).length === 0) {
-      setMvpError(
-        'Startup idea details are missing. Please submit your idea again.'
       )
       return
     }
 
     setMvpLoading(true)
     setMvpError(null)
-    updateAnalysisResult({ mvp_recommendation_error: null })
+
+    updateAnalysisResult({
+      mvp_recommendation_error: null,
+    })
 
     try {
       const response = await generateMVPRecommendations({
         extractedDetails: mvpDetailsForRequest,
-        customerSegments: marketOpportunity?.customer_segments || null,
+        customerSegments:
+          marketOpportunity?.customer_segments || null,
         recommendedTargetSegment:
           marketOpportunity?.recommended_target_segment || null,
         marketOpportunity,
-        marketDemand: marketOpportunity?.market_demand || null,
+        marketDemand:
+          marketOpportunity?.market_demand || null,
         competitorAnalysis,
       })
 
       setMvpRecommendation(response)
       setMvpError(null)
+
       updateAnalysisResult({
         mvp_recommendation: response,
         mvp_recommendation_error: null,
       })
     } catch (error) {
       const message =
-        error?.message || 'Unable to generate MVP feature recommendations.'
+        error?.message ||
+        'Unable to generate MVP feature recommendations.'
+
       setMvpError(message)
+
       updateAnalysisResult({
         mvp_recommendation_error: message,
       })
@@ -408,22 +519,23 @@ export default function ResultsPage() {
     }
   }
 
+  // Generate Go-To-Market Strategy
   async function handleGenerateGTMStrategy() {
     if (gtmLoading) return
 
     if (!hasValidMVPInputs) {
       setGtmError(
         'Startup idea details (problem, solution, target audience, and summary) are incomplete. Please review or edit your idea details first.'
-      console.error('MVP recommendation error:', error)
-      setMvpError(
-        error.message || 'Unable to generate MVP recommendations.'
       )
       return
     }
 
     setGtmLoading(true)
     setGtmError(null)
-    updateAnalysisResult({ gtm_strategy_error: null })
+
+    updateAnalysisResult({
+      gtm_strategy_error: null,
+    })
 
     try {
       const mergedSources = [
@@ -435,29 +547,42 @@ export default function ResultsPage() {
       const response = await generateGTMStrategy({
         ideaId: analysisResult?.idea_id || null,
         extractedDetails: mvpDetailsForRequest,
-        marketOverview: marketOpportunity?.market_overview || null,
-        marketDemand: marketOpportunity?.market_demand || null,
-        marketSize: marketOpportunity?.market_size || null,
+        marketOverview:
+          marketOpportunity?.market_overview || null,
+        marketDemand:
+          marketOpportunity?.market_demand || null,
+        marketSize:
+          marketOpportunity?.market_size || null,
         marketOpportunity,
-        customerSegments: marketOpportunity?.customer_segments || null,
+        customerSegments:
+          marketOpportunity?.customer_segments || null,
         recommendedTargetSegment:
           marketOpportunity?.recommended_target_segment || null,
         competitorAnalysis,
-        mvpRecommendations: mvpRecommendation?.recommendation_result || mvpRecommendation || null,
-        swotAnalysis: analysisResult?.swot_analysis || null,
-        existingSources: mergedSources.length > 0 ? mergedSources : null,
+        mvpRecommendations:
+          mvpRecommendation?.recommendation_result ||
+          mvpRecommendation ||
+          null,
+        swotAnalysis:
+          analysisResult?.swot_analysis || null,
+        existingSources:
+          mergedSources.length > 0 ? mergedSources : null,
       })
 
       setGtmData(response)
       setGtmError(null)
+
       updateAnalysisResult({
         gtm_strategy_response: response,
         gtm_strategy_error: null,
       })
     } catch (error) {
       const message =
-        error?.message || 'Unable to generate Go-To-Market strategy.'
+        error?.message ||
+        'Unable to generate Go-To-Market strategy.'
+
       setGtmError(message)
+
       updateAnalysisResult({
         gtm_strategy_error: message,
       })
@@ -470,6 +595,7 @@ export default function ResultsPage() {
     marketOpportunity,
     competitorAnalysis
   )
+
   async function handleRetrySwot() {
     setIsRetryingSwot(true)
 
@@ -489,7 +615,8 @@ export default function ResultsPage() {
 
       updateAnalysisResult({
         swot_risk_analysis: response.swot_risk_analysis,
-        swot_risk_analysis_status: response.swot_risk_analysis_status,
+        swot_risk_analysis_status:
+          response.swot_risk_analysis_status,
         swot_risk_analysis_error: response.error || null,
       })
     } catch (error) {
@@ -497,7 +624,8 @@ export default function ResultsPage() {
         swot_risk_analysis: null,
         swot_risk_analysis_status: 'error',
         swot_risk_analysis_error:
-          error.message || 'Unable to complete SWOT and risk analysis.',
+          error.message ||
+          'Unable to complete SWOT and risk analysis.',
       })
     } finally {
       setIsRetryingSwot(false)
@@ -515,9 +643,9 @@ export default function ResultsPage() {
           </h1>
 
           <p style={{ color: 'rgba(255,255,255,0.65)' }}>
-            Evidence-based market opportunity analysis, customer segmentation,
-            competitor analysis, SWOT analysis, and live Tavily research for{' '}
-            {startupName}.
+            Evidence-based market opportunity analysis, customer
+            segmentation, competitor analysis, SWOT analysis, and
+            live Tavily research for {startupName}.
           </p>
         </div>
       </div>
@@ -540,16 +668,14 @@ export default function ResultsPage() {
                   Analysis Sections
                 </div>
 
-                <nav className="results-nav" aria-label="Results sections">
-                  {NAV_SECTIONS.map(sec => {
+                <nav
+                  className="results-nav"
+                  aria-label="Results sections"
+                >
+                  {NAV_SECTIONS.map((sec) => {
                     const Icon = sec.icon
 
-                    const organizedSourceGroups = buildOrganizedSources(
-    marketOpportunity,
-    competitorAnalysis
-  )
-
-  return (
+                    return (
                       <a
                         key={sec.id}
                         href={`#${sec.id}`}
@@ -576,14 +702,19 @@ export default function ResultsPage() {
                     disabled={isRetrying}
                   >
                     <RefreshCw size={14} />
-                    {isRetrying ? 'Refreshing…' : 'Refresh Analysis'}
+                    {isRetrying
+                      ? 'Refreshing…'
+                      : 'Refresh Analysis'}
                   </button>
                 </div>
               </div>
             </aside>
 
             <div>
-              <section id="idea-overview" style={{ marginBottom: 32 }}>
+              <section
+                id="idea-overview"
+                style={{ marginBottom: 32 }}
+              >
                 <div className="card" style={{ padding: 28 }}>
                   <div
                     style={{
@@ -603,13 +734,19 @@ export default function ResultsPage() {
                       }}
                     >
                       <Lightbulb color="var(--color-teal)" />
-                      <h2 style={{ margin: 0 }}>Your Startup Idea</h2>
+                      <h2 style={{ margin: 0 }}>
+                        Your Startup Idea
+                      </h2>
                     </div>
 
-                    <span className="badge badge--teal">{industry}</span>
+                    <span className="badge badge--teal">
+                      {industry}
+                    </span>
                   </div>
 
-                  <h3 style={{ marginBottom: 12 }}>{startupName}</h3>
+                  <h3 style={{ marginBottom: 12 }}>
+                    {startupName}
+                  </h3>
 
                   <p style={{ marginBottom: 12 }}>
                     {extracted.summary || idea.description}
@@ -684,50 +821,107 @@ export default function ResultsPage() {
                     <BookOpen size={14} />
                     Evidence & References
                   </div>
+
                   <h2>Organized Research Sources</h2>
-                  <p style={{ color: 'var(--color-muted)', marginTop: 4 }}>
-                    Verified external sources retrieved during analysis, grouped by research area so you can inspect every claim directly.
+
+                  <p
+                    style={{
+                      color: 'var(--color-muted)',
+                      marginTop: 4,
+                    }}
+                  >
+                    Verified external sources retrieved during
+                    analysis, grouped by research area so you can
+                    inspect every claim directly.
                   </p>
                 </div>
 
                 <div className="mo-stack" style={{ gap: 24 }}>
                   {organizedSourceGroups.map((group) => (
-                    <div key={group.id} className="card sources-category-group">
+                    <div
+                      key={group.id}
+                      className="card sources-category-group"
+                    >
                       <div className="sources-category-title">
                         <div>
-                          <h3 style={{ marginBottom: 2 }}>{group.title}</h3>
-                          <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--color-muted)' }}>
+                          <h3 style={{ marginBottom: 2 }}>
+                            {group.title}
+                          </h3>
+
+                          <p
+                            style={{
+                              margin: 0,
+                              fontSize: '0.84rem',
+                              color: 'var(--color-muted)',
+                            }}
+                          >
                             {group.subtitle}
                           </p>
                         </div>
-                        <span className="badge badge--teal">{group.items.length} sources</span>
+
+                        <span className="badge badge--teal">
+                          {group.items.length} sources
+                        </span>
                       </div>
 
                       {group.items.length === 0 ? (
-                        <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-muted)' }}>
-                          No verified external sources were recorded specifically for this category.
+                        <p
+                          style={{
+                            margin: 0,
+                            fontSize: '0.875rem',
+                            color: 'var(--color-muted)',
+                          }}
+                        >
+                          No verified external sources were
+                          recorded specifically for this category.
                         </p>
                       ) : (
                         <div className="results-two-col">
                           {group.items.map((src, idx) => (
-                            <div key={`${src.url}-${idx}`} className="search-result-card">
+                            <div
+                              key={`${src.url}-${idx}`}
+                              className="search-result-card"
+                            >
                               <div className="search-result-card__header">
-                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                                  {src.domain && <span className="tag">{src.domain}</span>}
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    gap: 6,
+                                    flexWrap: 'wrap',
+                                  }}
+                                >
+                                  {src.domain && (
+                                    <span className="tag">
+                                      {src.domain}
+                                    </span>
+                                  )}
                                 </div>
+
                                 {src.published_date && (
-                                  <span style={{ fontSize: '0.75rem', color: 'var(--color-muted)' }}>
+                                  <span
+                                    style={{
+                                      fontSize: '0.75rem',
+                                      color: 'var(--color-muted)',
+                                    }}
+                                  >
                                     {src.published_date}
                                   </span>
                                 )}
                               </div>
-                              <div className="search-result-card__title">{src.title}</div>
+
+                              <div className="search-result-card__title">
+                                {src.title}
+                              </div>
+
                               {src.content && (
                                 <p className="search-result-card__desc">
                                   {src.content.slice(0, 220)}
-                                  {src.content.length > 220 ? '…' : ''}
+                                  {src.content.length > 220
+                                    ? '…'
+                                    : ''}
                                 </p>
                               )}
+
                               <div className="search-result-card__footer">
                                 <a
                                   href={src.url}
@@ -746,15 +940,6 @@ export default function ResultsPage() {
                     </div>
                   ))}
                 </div>
-                <MVPRecommendationSection
-                  recommendation={mvpRecommendation}
-                  loading={isGeneratingMVP}
-                  error={mvpError}
-                  onGenerate={handleGenerateMVP}
-                  canGenerate={Boolean(
-                    extracted && Object.keys(extracted).length > 0
-                  )}
-                />
               </section>
 
               <section
@@ -787,14 +972,17 @@ export default function ResultsPage() {
                   </h2>
 
                   <p style={{ color: 'var(--color-muted)' }}>
-                    Initial discovery results retrieved by the Tavily Web
-                    Search Agent.
+                    Initial discovery results retrieved by the
+                    Tavily Web Search Agent.
                   </p>
                 </div>
 
                 <div
                   className="card"
-                  style={{ padding: 20, marginBottom: 20 }}
+                  style={{
+                    padding: 20,
+                    marginBottom: 20,
+                  }}
                 >
                   <strong>{results.length}</strong>{' '}
                   initial search results returned by Tavily
@@ -803,9 +991,11 @@ export default function ResultsPage() {
                 {results.length === 0 ? (
                   <div className="sample-notice">
                     <AlertCircle size={18} />
+
                     <span>
-                      No initial web search results were returned. Check the
-                      Market Opportunity sources above or retry analysis.
+                      No initial web search results were returned.
+                      Check the Market Opportunity sources above or
+                      retry analysis.
                     </span>
                   </div>
                 ) : (
@@ -832,7 +1022,8 @@ export default function ResultsPage() {
                             lineHeight: 1.7,
                           }}
                         >
-                          {item.content || 'No description available.'}
+                          {item.content ||
+                            'No description available.'}
                         </p>
 
                         {item.url && (
@@ -860,7 +1051,12 @@ export default function ResultsPage() {
                   textAlign: 'center',
                 }}
               >
-                <h3 style={{ color: 'white', marginBottom: 14 }}>
+                <h3
+                  style={{
+                    color: 'white',
+                    marginBottom: 14,
+                  }}
+                >
                   Want to validate another idea?
                 </h3>
 

@@ -360,3 +360,30 @@ class SwotRiskAnalysisResponse(BaseModel):
     swot_risk_analysis_status: Literal["completed", "partial", "insufficient_data", "error"]
     swot_risk_analysis: Optional[SwotRiskAnalysisResult] = None
     error: Optional[str] = None
+
+
+
+# ---------------------------------------------------------------------------
+# Conversational Advisor Schemas
+# ---------------------------------------------------------------------------
+
+class ConversationMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ConversationRequest(BaseModel):
+    question: str
+    user_id: Optional[str] = None
+    idea_id: Optional[int] = None
+    research_context: Optional[dict] = None
+    startup_idea: Optional[dict] = None
+    session_id: Optional[str] = None
+    conversation_history: Optional[List[ConversationMessage]] = None
+
+
+class ConversationResponse(BaseModel):
+    agent: str
+    status: str
+    answer: str
+    session_id: str

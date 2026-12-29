@@ -5,6 +5,9 @@ from database import engine, Base
 from routes.idea_routes import router as idea_router
 from routes.conversation_routes import router as conversation_router
 
+from dotenv import load_dotenv
+load_dotenv()
+
 # Create database tables
 Base.metadata.create_all(bind=engine)
 
@@ -37,6 +40,11 @@ app.include_router(
     tags=["Ideas"]
 )
 
+app.include_router(
+    conversation_router,
+    prefix="/api/conversations",
+    tags=["Conversational Advisor"],
+)
 
 @app.get("/")
 def root():

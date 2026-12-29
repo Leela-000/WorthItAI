@@ -13,6 +13,9 @@ const React = require('react')
 const ReactDOMServer = require('react-dom/server')
 
 const tempBundle = path.join(__dirname, '.tmp_mo_section.mjs')
+const tempCompBundle = path.join(__dirname, '.tmp_comp_section.mjs')
+const tempMvpBundle = path.join(__dirname, '.tmp_mvp_section.mjs')
+const tempGtmBundle = path.join(__dirname, '.tmp_gtm_section.mjs')
 
 try {
   await esbuild.build({
@@ -25,7 +28,40 @@ try {
     jsx: 'automatic',
   })
 
+  await esbuild.build({
+    entryPoints: [path.join(frontendDir, 'src', 'components', 'CompetitorAnalysisSection.jsx')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    outfile: tempCompBundle,
+    external: ['react', 'react-dom', 'lucide-react'],
+    jsx: 'automatic',
+  })
+
+  await esbuild.build({
+    entryPoints: [path.join(frontendDir, 'src', 'components', 'MVPRecommendationSection.jsx')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    outfile: tempMvpBundle,
+    external: ['react', 'react-dom', 'lucide-react'],
+    jsx: 'automatic',
+  })
+
+  await esbuild.build({
+    entryPoints: [path.join(frontendDir, 'src', 'components', 'GoToMarketSection.jsx')],
+    bundle: true,
+    platform: 'node',
+    format: 'esm',
+    outfile: tempGtmBundle,
+    external: ['react', 'react-dom', 'lucide-react'],
+    jsx: 'automatic',
+  })
+
   const { default: MarketOpportunitySection } = await import(pathToFileURL(tempBundle).href)
+  const { default: CompetitorAnalysisSection } = await import(pathToFileURL(tempCompBundle).href)
+  const { default: MVPRecommendationSection } = await import(pathToFileURL(tempMvpBundle).href)
+  const { default: GoToMarketSection } = await import(pathToFileURL(tempGtmBundle).href)
 
   // 1. Loading state
   const loadingHtml = ReactDOMServer.renderToStaticMarkup(
@@ -190,7 +226,7 @@ try {
     })
   )
 
-  assert.match(b2bHtml, /Evidence-Backed Market Size Comparison/)
+  assert.match(b2bHtml, /Market Size Comparison/)
   assert.match(b2bHtml, /\$12B/)
   assert.match(b2bHtml, /\$3\.2B/)
   assert.match(b2bHtml, /Mid-Market SaaS Controllers/)
@@ -198,9 +234,267 @@ try {
   assert.match(b2bHtml, /Regulatory/)
   assert.match(b2bHtml, /Research Org/)
 
-  console.log('ALL FRONTEND RENDER CHECKS PASSED (loading, error, empty, insufficient_data, B2B + chart + matrix)')
+  // 6. CompetitorAnalysisSection loading, error, and full render checks
+  const compLoadingHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(CompetitorAnalysisSection, { loading: true })
+  )
+  assert.match(compLoadingHtml, /Analysing Competitors/)
+
+  const compErrorHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(CompetitorAnalysisSection, {
+      status: 'error',
+      error: 'Groq API timeout',
+      onRerun: () => {},
+    })
+  )
+  assert.match(compErrorHtml, /Competitor Analysis Unavailable/)
+  assert.match(compErrorHtml, /Groq API timeout/)
+  assert.match(compErrorHtml, /Retry Competitor Analysis/)
+
+  const compFullHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(CompetitorAnalysisSection, {
+      status: 'partial',
+      onRerun: () => {},
+      analysis: {
+        status: 'partial',
+        competitors: [
+          {
+            company: 'Vanta',
+            competitor_type: 'Direct',
+            description: 'Automated security compliance platform.',
+            products: ['Vanta Compliance'],
+            features: ['SOC2 Monitoring', 'ERP Integrations'],
+            target_customers: 'Mid-market SaaS teams',
+            strengths: ['Large integration catalog'],
+            weaknesses: ['Higher annual pricing'],
+            pricing: {
+              starting_price: 10000,
+              currency: 'USD',
+              pricing_model: 'Annual subscription',
+              pricing_details: 'Reported starting at $10,000/year',
+              pricing_source_url: 'https://www.gartner.com/en/research/compliance-saas',
+              verification_status: 'unverified',
+            },
+            source_urls: ['https://www.gartner.com/en/research/compliance-saas'],
+          },
+        ],
+        comparison: [
+          {
+            competitor: 'Vanta',
+            competitor_type: 'Direct',
+            products: ['Vanta Compliance'],
+            features: ['SOC2 Monitoring', 'ERP Integrations'],
+            target_customers: 'Mid-market SaaS teams',
+            positioning: 'Enterprise-ready security compliance automation.',
+            comparison_with_idea: 'Vanta focuses on SOC2 security while AuditPulse targets finance teams.',
+          },
+        ],
+        market_gaps: [
+          {
+            gap: 'Lack of native accounting ledger reconciliation in compliance tools',
+            affected_customers: 'Mid-market controllers',
+            evidence: 'Controllers spend 18 hours/week reconciling evidence manually.',
+            confidence: 'low',
+            source_urls: ['https://www.gartner.com/en/research/compliance-saas'],
+          },
+        ],
+        differentiation_opportunities: [
+          {
+            opportunity: 'Direct ERP-to-Audit Evidence Sync',
+            explanation: 'Automate financial evidence directly from ERP ledgers.',
+            target_customers: 'Mid-market SaaS Controllers',
+            rationale: 'Directly addresses manual spreadsheet prep.',
+            supporting_gap: 'Lack of native accounting ledger reconciliation in compliance tools',
+            future_extension: false,
+          },
+        ],
+        sources: [
+          {
+            title: 'Gartner Compliance SaaS Report',
+            url: 'https://www.gartner.com/en/research/compliance-saas',
+            content: 'Mid-market compliance pricing and workflows.',
+            source: 'gartner.com',
+          },
+        ],
+        limitations: ['Third-party pricing remains unverified.'],
+      },
+    })
+  )
+
+  assert.match(compFullHtml, /Vanta/)
+  assert.match(compFullHtml, /Side-by-Side Feature &amp; Positioning Matrix/)
+  assert.match(compFullHtml, /Pricing &amp; Verification Summary/)
+  assert.match(compFullHtml, /Unverified/)
+  assert.match(compFullHtml, /Hypothesis · Requires Validation/)
+  assert.match(compFullHtml, /Direct ERP-to-Audit Evidence Sync/)
+  assert.match(compFullHtml, /Competitor Evidence Sources/)
+  assert.match(compFullHtml, /Third-party pricing remains unverified/)
+
+  // 7. MVPRecommendationSection initial, error+retry, and result checks
+  const mvpReadyHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(MVPRecommendationSection, { onGenerate: () => {}, canGenerate: true })
+  )
+  assert.match(mvpReadyHtml, /Generate MVP Recommendations/)
+
+  const mvpErrorHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(MVPRecommendationSection, {
+      error: 'Startup idea details are incomplete: problem',
+      onGenerate: () => {},
+      canGenerate: true,
+    })
+  )
+  assert.match(mvpErrorHtml, /Recommendation generation failed/)
+  assert.match(mvpErrorHtml, /Try Again/)
+  assert.doesNotMatch(mvpErrorHtml, /Ready to discover your MVP/)
+
+  const mvpFullHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(MVPRecommendationSection, {
+      onGenerate: () => {},
+      recommendation: {
+        status: 'completed',
+        recommendation_result: {
+          mvp_objective: 'Launch core audit workflow.',
+          core_problem: 'Manual evidence prep.',
+          value_proposition: 'Automated ERP sync.',
+          target_customer: 'Mid-market controllers',
+          features: [
+            {
+              feature_name: 'ERP Evidence Sync',
+              description: 'Sync trial balance and GL entries.',
+              category: 'Core',
+              priority: 'Must-have',
+              estimated_complexity: 'Medium',
+              mvp_inclusion: true,
+            },
+          ],
+          development_roadmap: {
+            phase_1: { features: ['ERP Evidence Sync'] },
+            phase_2: { features: [] },
+            phase_3: { features: [] },
+          },
+          customer_validation_plan: {
+            target_testers: ['5 controllers'],
+            testing_activities: ['SOC2 prep trial'],
+            feedback_to_collect: ['Hours saved'],
+            success_indicators: ['50% time reduction'],
+          },
+          excluded_features: [],
+          assumptions: ['Controllers use NetSuite'],
+          limitations: ['Single ERP in v1'],
+          dependencies: ['ERP OAuth'],
+        },
+      },
+    })
+  )
+  assert.match(mvpFullHtml, /ERP Evidence Sync/)
+  assert.match(mvpFullHtml, /Development Roadmap/)
+  assert.match(mvpFullHtml, /Regenerate Recommendations/)
+
+  // 8. GoToMarketSection CTA, loading, error, and full 8-section render checks
+  const gtmReadyHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(GoToMarketSection, { onGenerate: () => {}, canGenerate: true })
+  )
+  assert.match(gtmReadyHtml, /Generate Go-To-Market Strategy/)
+
+  const gtmLoadingHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(GoToMarketSection, { loading: true })
+  )
+  assert.match(gtmLoadingHtml, /Building Your Go-To-Market Strategy/)
+
+  const gtmErrorHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(GoToMarketSection, { error: 'Groq rate limit', onGenerate: () => {}, canGenerate: true })
+  )
+  assert.match(gtmErrorHtml, /Go-To-Market Strategy Unavailable/)
+  assert.match(gtmErrorHtml, /Try Again/)
+
+  const gtmFullHtml = ReactDOMServer.renderToStaticMarkup(
+    React.createElement(GoToMarketSection, {
+      onGenerate: () => {},
+      gtmData: {
+        status: 'completed',
+        gtm_strategy: {
+          status: 'completed',
+          market_positioning: {
+            positioning_statement: 'For urban clinics, MediQueue cuts waiting-room chaos.',
+            unique_value_proposition: 'WhatsApp-native queue alerts.',
+            customer_problem: 'Uncertain wait times.',
+            main_differentiators: ['No app download needed'],
+            competitive_positioning: 'Lighter than EHR suites.',
+            brand_messaging: 'Know your turn before you leave.',
+          },
+          first_customer_acquisition: {
+            recommended_initial_segment: 'Specialty Clinics',
+            ideal_early_adopter_profile: '2-5 doctor clinics',
+            customer_characteristics: ['High OPD volume'],
+            customer_pain_points: ['Crowded waiting rooms'],
+            why_target_first: 'Fast owner sign-off',
+            where_and_how_to_reach: ['Clinic walk-ins'],
+            initial_validation_approach: '14-day pilot',
+          },
+          customer_acquisition_channels: [
+            {
+              channel: 'Direct Clinic Outreach',
+              target_audience: 'Clinic owners',
+              suitability_reason: 'Fast demo feedback',
+              implementation_approach: 'Visit 20 local clinics',
+              cost_level: 'Low',
+              priority: 'High',
+              success_metric: 'Pilot conversions',
+            },
+          ],
+          marketing_strategy: {
+            initial_launch_campaign: '30-Day Zero-Chaos Waiting Room',
+            core_messaging: 'Cut reception phone calls.',
+            marketing_objectives: ['Onboard 10 clinics'],
+            content_themes: ['Patient wait-time guides'],
+            campaign_ideas: ['Clinic case study'],
+            marketing_priorities: ['Local proof'],
+          },
+          launch_roadmap: {
+            pre_launch: { phase_label: 'Pre-Launch', timeline: 'Days 1-30', tasks: ['Build pilot'], deliverables: ['Demo'], success_criteria: ['5 pilots'] },
+            launch: { phase_label: 'Launch', timeline: 'Days 31-60', tasks: ['Go live'], deliverables: ['Case study'], success_criteria: ['300 bookings'] },
+            post_launch: { phase_label: 'Post-Launch', timeline: 'Days 61-90', tasks: ['Referrals'], deliverables: ['Playbook'], success_criteria: ['10 clinics'] },
+          },
+          budget_and_resources: {
+            budget_categories: [{ category: 'WhatsApp API', suggested_allocation: '35% (estimate)', rationale: 'Alerts' }],
+            human_resources: ['Founder'],
+            technical_resources: ['FastAPI + WhatsApp'],
+            low_cost_alternatives: ['Manual onboarding'],
+            assumptions: ['Bootstrapped'],
+            estimate_disclaimer: 'Planning estimates only.',
+          },
+          kpis_and_measurement: [
+            { metric: 'CAC', meaning: 'Cost per clinic', why_it_matters: 'Sustainability', how_to_measure: 'Spend / clinics', monitoring_frequency: 'Monthly' },
+          ],
+          risks_and_contingency: [
+            { category: 'Adoption', risk: 'Paper fallback', evidence_basis: 'Assumption', mitigation_strategy: '10-sec check-in', contingency_action: 'On-site help' },
+          ],
+          sources: [{ title: 'Clinic Report', url: 'https://example.com/clinic', source: 'example.com' }],
+          assumptions: ['Clinics use WhatsApp'],
+          limitations: ['No EHR integration yet'],
+        },
+      },
+    })
+  )
+  assert.match(gtmFullHtml, /1\. Market Positioning/)
+  assert.match(gtmFullHtml, /Direct Clinic Outreach/)
+  assert.match(gtmFullHtml, /30 \/ 60 \/ 90-Day Launch Plan/)
+  assert.match(gtmFullHtml, /Planning estimates only/)
+  assert.match(gtmFullHtml, /CAC/)
+  assert.match(gtmFullHtml, /Key Launch Risks/)
+
+  console.log('ALL FRONTEND RENDER CHECKS PASSED (MarketOpportunity + CompetitorAnalysis + MVPRecommendation + GoToMarket)')
 } finally {
   if (fs.existsSync(tempBundle)) {
     fs.unlinkSync(tempBundle)
+  }
+  if (fs.existsSync(tempCompBundle)) {
+    fs.unlinkSync(tempCompBundle)
+  }
+  if (fs.existsSync(tempMvpBundle)) {
+    fs.unlinkSync(tempMvpBundle)
+  }
+  if (fs.existsSync(tempGtmBundle)) {
+    fs.unlinkSync(tempGtmBundle)
   }
 }

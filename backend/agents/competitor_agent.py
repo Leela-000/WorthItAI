@@ -5,7 +5,7 @@ import re
 
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from dotenv import load_dotenv
 from groq import Groq
@@ -35,11 +35,37 @@ GROQ_MODEL = os.getenv(
     "openai/gpt-oss-120b"
 )
 
-client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+client = Groq(api_key=GROQ_API_KEY, timeout=60.0) if GROQ_API_KEY else None
 
-MAX_SOURCES = 5
-MAX_SOURCE_CHARS = 1000
-MAX_COMPLETION_TOKENS = 1800
+MAX_SOURCES = 6
+MAX_SOURCE_CHARS = 700
+MAX_COMPLETION_TOKENS = 3500
+
+
+def _get_groq_client():
+    global client
+    if client is not None:
+        return client
+    api_key = (os.getenv("GROQ_API_KEY") or "").strip()
+    if not api_key:
+        return None
+    client = Groq(api_key=api_key, timeout=60.0)
+    return client
+
+
+def _canonical_url(url: str) -> str:
+    if not url or not isinstance(url, str):
+        return ""
+    try:
+        parsed = urlsplit(url.strip())
+        scheme = "https" if parsed.scheme.lower() in {"http", "https"} else parsed.scheme.lower()
+        netloc = parsed.netloc.lower()
+        if netloc.startswith("www."):
+            netloc = netloc[4:]
+        path = parsed.path.rstrip("/")
+        return urlunsplit((scheme, netloc, path, parsed.query, ""))
+    except Exception:
+        return url.strip().rstrip("/")
 
 
 # ==================================================
@@ -174,7 +200,9 @@ def _normalize_sources(sources: Any) -> list:
         normalized.append({
             "title": title,
             "url": url,
-            "content": content[:MAX_SOURCE_CHARS]
+            "content": content[:MAX_SOURCE_CHARS],
+            "source": source.get("source") or parsed_url.netloc.lower().removeprefix("www."),
+            "published_date": source.get("published_date") or source.get("publishedDate"),
         })
 
         seen_urls.add(normalized_url)
@@ -256,38 +284,45 @@ def _prioritize_sources(
 
 def _search_competitors(idea: dict) -> list:
 
-    industry = str(idea.get("industry", ""))
-    solution = str(idea.get("solution", ""))
-    target = str(idea.get("target_audience", ""))
-    startup_name = str(idea.get("startup_name", ""))
+    industry = str(idea.get("industry", "")).strip()
+    solution = str(idea.get("solution", "") or idea.get("summary", "")).strip()
+    target = str(idea.get("target_audience", "")).strip()
 
-    query = (
-        f"Competitors and alternative products in {industry}. "
-        f"Products similar to: {solution}. "
-        f"Target customers: {target}. "
-        f"Find company names, product features and pricing. "
-        f"Exclude startup {startup_name}."
+    solution_short = " ".join(solution.split()[:10])
+    target_short = " ".join(target.split()[:6])
+
+    queries = [
+        f"{solution_short or industry} competitors alternatives {target_short}".strip(),
+        f"{solution_short or industry} pricing plans features comparison".strip(),
+    ]
+
+    all_sources = []
+    valid_queries = [q for q in queries if q]
+    if valid_queries:
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=len(valid_queries)) as pool:
+            futures = [(q, pool.submit(search_web, q)) for q in valid_queries]
+            for query, fut in futures:
+                try:
+                    results = fut.result()
+                    all_sources.extend(_normalize_sources(results))
+                except Exception:
+                    logger.exception("Additional competitor research failed for query: %s", query)
+
+    deduped = []
+    seen = set()
+    for src in all_sources:
+        key = _canonical_url(src.get("url", ""))
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        deduped.append(src)
+
+    logger.info(
+        "Additional competitor search returned %s sources.",
+        len(deduped)
     )
-
-    try:
-
-        results = search_web(query)
-        sources = _normalize_sources(results)
-
-        logger.info(
-            "Additional competitor search returned %s sources.",
-            len(sources)
-        )
-
-        return sources
-
-    except Exception:
-
-        logger.exception(
-            "Additional competitor research failed."
-        )
-
-        return []
+    return deduped
 
 
 # ==================================================
@@ -381,13 +416,28 @@ def _build_analysis_prompt(
     customer_segments: Any = None,
     recommended_target_segment: Any = None
 ) -> str:
+    raw_segments = _to_jsonable(customer_segments) or []
+    compact_segments = [
+        {
+            "segment_name": s.get("segment_name"),
+            "business_model_type": s.get("business_model_type"),
+            "needs": (s.get("needs") or [])[:3],
+            "pain_points": (s.get("pain_points") or [])[:3],
+        }
+        for s in raw_segments
+        if isinstance(s, dict)
+    ]
+    rec_seg = _to_jsonable(recommended_target_segment)
+    compact_rec = (
+        {"segment_name": rec_seg.get("segment_name"), "rationale": rec_seg.get("rationale")}
+        if isinstance(rec_seg, dict) and rec_seg.get("segment_name")
+        else None
+    )
 
     prompt_data = {
         "startup_idea": idea,
-        "customer_segments": _to_jsonable(customer_segments),
-        "recommended_target_segment": _to_jsonable(
-            recommended_target_segment
-        ),
+        "customer_segments": compact_segments,
+        "recommended_target_segment": compact_rec,
         "research_sources": sources
     }
 
@@ -403,33 +453,16 @@ STARTUP AND RESEARCH DATA:
 
 IMPORTANT INSTRUCTIONS:
 
-1. Identify up to five relevant competitors.
-2. Identify company and product names explicitly mentioned
-   in the research source content.
-3. Never include the submitted startup as a competitor.
-4. Every competitor must be supported by at least one supplied source.
-5. Use only supplied source URLs.
-6. Classify competitors as Direct, Indirect, or Adjacent.
-7. Do not invent companies, products, features, prices or customers.
-8. Unknown features must not be described as missing features.
-9. Do not invent competitor weaknesses.
-10. Use exact prices only when explicitly supported by a source.
-11. Third-party pricing must be labelled unverified.
-12. If pricing is unavailable, use null.
-13. Compare competitors with the actual submitted startup idea.
-14. Do not assume the startup has features not mentioned in its idea.
-15. Label additional proposed features as future extensions.
-16. Market gaps must have supporting research evidence.
-17. Do not present assumptions as established market facts.
-18. Market gaps are hypotheses requiring validation.
-19. Differentiation opportunities must relate to the actual idea.
-20. Do not reuse market gaps or opportunities from another startup.
-21. Never introduce an unrelated industry, customer segment,
-    problem or solution.
-22. If evidence is insufficient, return an empty list for that section.
-23. Do not invent market gaps just to fill the response.
-24. Use concise descriptions.
-25. Return valid JSON only.
+1. Identify up to five relevant competitors explicitly mentioned in `research_sources`.
+2. Never include the submitted startup as a competitor.
+3. Every competitor, market gap, and pricing link must cite exact URLs from `research_sources`.
+4. Classify competitors as Direct, Indirect, or Adjacent.
+5. Do not invent companies, products, features, prices or customers. Unknown features must not be described as missing.
+6. Third-party pricing must be labelled `unverified` (never `verified`). If pricing is unavailable, set `starting_price` and `currency` to null.
+7. Compare competitors with the actual submitted startup idea without assuming unstated features. Label additional proposed features with `"future_extension": true`.
+8. Populate `market_gaps` (2-3 evidence-backed gaps observed in `research_sources` or competitor coverage, each citing exact `source_urls` from `research_sources` and marked `confidence: "low"`).
+9. Populate `differentiation_opportunities` (2-3 concrete opportunities for this startup where `supporting_gap` matches the exact `gap` string of a `market_gaps` item above).
+10. Never reuse gaps from another startup or introduce unrelated industries. Use concise descriptions and return valid JSON only.
 
 COMPETITOR TYPES:
 
@@ -578,7 +611,7 @@ def _validate_grounding(
 ) -> dict:
 
     source_lookup = {
-        source["url"].rstrip("/"): source
+        _canonical_url(source["url"]): source
         for source in sources
         if source.get("url")
     }
@@ -637,7 +670,7 @@ def _validate_grounding(
             if not isinstance(url, str):
                 continue
 
-            normalized_url = url.rstrip("/")
+            normalized_url = _canonical_url(url)
             source = source_lookup.get(normalized_url)
 
             if source and _source_mentions_company(company, source):
@@ -711,7 +744,7 @@ def _validate_grounding(
         pricing_url = pricing.get("pricing_source_url")
 
         normalized_pricing_url = (
-            pricing_url.rstrip("/")
+            _canonical_url(pricing_url)
             if isinstance(pricing_url, str)
             else None
         )
@@ -854,10 +887,10 @@ def _validate_grounding(
             urls = []
 
         verified_urls = [
-            source_lookup[url.rstrip("/")]["url"]
+            source_lookup[_canonical_url(url)]["url"]
             for url in urls
             if isinstance(url, str)
-            and url.rstrip("/") in source_lookup
+            and _canonical_url(url) in source_lookup
         ]
 
         gap["source_urls"] = list(
@@ -929,7 +962,17 @@ def _validate_grounding(
 
         # Keep an opportunity only when it refers to
         # a market gap that passed validation.
-        if not supporting_gap or supporting_gap not in valid_gap_names:
+        if not supporting_gap:
+            continue
+
+        matched_gap = (
+            supporting_gap in valid_gap_names
+            or any(
+                supporting_gap in gap_name or gap_name in supporting_gap
+                for gap_name in valid_gap_names
+            )
+        )
+        if not matched_gap:
             continue
 
         opportunity["validation_required"] = True
@@ -1033,6 +1076,12 @@ def _complete_analysis_sections(
     # 1. GENERATE COMPARISONS
     # ----------------------------------------------
 
+    existing_comparison_map = {
+        clean_text(item.get("competitor"), "").casefold(): item
+        for item in (result.get("comparison") or [])
+        if isinstance(item, dict) and item.get("competitor")
+    }
+
     comparison = []
 
     for competitor in competitors:
@@ -1072,24 +1121,36 @@ def _complete_analysis_sections(
                 "by the available research"
             )
 
+        existing_comp = existing_comparison_map.get(company.casefold(), {})
+        raw_positioning = existing_comp.get("positioning")
         positioning = clean_text(
-            competitor.get("description"),
+            raw_positioning or competitor.get("description"),
             "Its positioning is not established by available research."
         )
 
-        comparison_text = (
-            f"{company} is documented as offering {feature_text}. "
-            f"{startup_name} proposes {solution} for {target_audience}. "
-            f"The available sources do not establish whether {company} "
-            "supports all of these specific workflows. Further product "
-            "testing is required before claiming a competitive advantage."
-        )
+        raw_comparison = clean_text(existing_comp.get("comparison_with_idea"), "")
+        if raw_comparison and raw_comparison != "Not established by available research.":
+            comparison_text = raw_comparison
+            if "not establish" not in comparison_text.lower() and "undocumented" not in comparison_text.lower():
+                comparison_text = (
+                    f"{comparison_text}. Undocumented features are not assumed absent without further verification."
+                )
+        else:
+            comparison_text = (
+                f"{company} is documented as offering {feature_text}. "
+                f"{startup_name} proposes {solution} for {target_audience}. "
+                f"The available sources do not establish whether {company} "
+                "supports all of these specific workflows. Further product "
+                "testing is required before claiming a competitive advantage."
+            )
 
         comparison.append({
             "competitor": company,
+            "competitor_type": competitor.get("competitor_type", "Indirect"),
+            "products": competitor.get("products", []),
             "features": features,
             "target_customers": clean_text(
-                competitor.get("target_customers")
+                existing_comp.get("target_customers") or competitor.get("target_customers")
             ),
             "positioning": positioning,
             "comparison_with_idea": comparison_text
@@ -1140,9 +1201,12 @@ def _complete_analysis_sections(
         for opportunity in opportunities
         if (
             isinstance(opportunity, dict)
-            and str(
-                opportunity.get("supporting_gap", "")
-            ).strip().casefold() in valid_gap_names
+            and any(
+                str(opportunity.get("supporting_gap", "")).strip().casefold() in gap_name
+                or gap_name in str(opportunity.get("supporting_gap", "")).strip().casefold()
+                for gap_name in valid_gap_names
+                if str(opportunity.get("supporting_gap", "")).strip()
+            )
         )
     ]
 
@@ -1223,14 +1287,17 @@ def analyze_competitors(
 
     if not idea:
 
+        empty_result["status"] = "error"
         empty_result["error"] = (
             "Startup idea details are missing."
         )
 
         return empty_result
 
-    if client is None:
+    groq_client = _get_groq_client()
+    if groq_client is None:
 
+        empty_result["status"] = "error"
         empty_result["error"] = (
             "GROQ_API_KEY is missing from the environment."
         )
@@ -1252,6 +1319,7 @@ def analyze_competitors(
 
         if not sources:
 
+            empty_result["status"] = "error"
             empty_result["limitations"].append(
                 "No usable competitor research sources were found."
             )
@@ -1281,40 +1349,48 @@ def analyze_competitors(
         )
 
         # ------------------------------------------
-        # STEP 3: GENERATE ANALYSIS
+        # STEP 3: GENERATE ANALYSIS (with brief retry on TPM limit)
         # ------------------------------------------
 
-        response = client.chat.completions.create(
-            model=GROQ_MODEL,
-
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are an evidence-based startup "
-                        "competitor research analyst. "
-                        "Identify real companies mentioned in "
-                        "the supplied sources. "
-                        "Analyze only the submitted startup idea. "
-                        "Never reuse another startup's market gaps. "
-                        "Return valid JSON only. "
-                        "Never invent evidence."
-                    )
-                },
-                {
-                    "role": "user",
-                    "content": prompt
+        response = None
+        for attempt in range(3):
+            try:
+                groq_kwargs = {
+                    "model": GROQ_MODEL,
+                    "messages": [
+                        {
+                            "role": "system",
+                            "content": (
+                                "You are an evidence-based startup "
+                                "competitor research analyst. "
+                                "Identify real companies mentioned in "
+                                "the supplied sources. "
+                                "Analyze only the submitted startup idea. "
+                                "Never reuse another startup's market gaps. "
+                                "Return valid JSON only. "
+                                "Never invent evidence."
+                            )
+                        },
+                        {
+                            "role": "user",
+                            "content": prompt
+                        }
+                    ],
+                    "temperature": 0.2,
+                    "max_completion_tokens": MAX_COMPLETION_TOKENS,
+                    "response_format": {"type": "json_object"},
                 }
-            ],
-
-            temperature=0.2,
-
-            max_completion_tokens=MAX_COMPLETION_TOKENS,
-
-            response_format={
-                "type": "json_object"
-            }
-        )
+                if "gpt-oss" in GROQ_MODEL.lower():
+                    groq_kwargs["reasoning_effort"] = "low"
+                response = groq_client.chat.completions.create(**groq_kwargs)
+                break
+            except Exception as api_exc:
+                err_txt = str(api_exc).lower()
+                if attempt < 2 and ("rate_limit" in err_txt or "429" in err_txt or "tokens per minute" in err_txt):
+                    import time
+                    time.sleep(5.0)
+                    continue
+                raise
 
         response_text = response.choices[0].message.content
 
@@ -1440,6 +1516,7 @@ def analyze_competitors(
             "Competitor analysis failed."
         )
 
+        empty_result["status"] = "error"
         empty_result["error"] = str(exc)
 
         empty_result["limitations"].append(

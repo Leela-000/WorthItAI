@@ -24,7 +24,11 @@ from schemas import (
     SwotRiskAnalysisResponse,
 )
 
-from agents.idea_extraction import extract_idea
+from agents.idea_extraction import (
+    IdeaExtractionConfigError,
+    IdeaExtractionError,
+    extract_idea,
+)
 from agents.web_search import search_web
 from agents.competitor_analysis import analyze_competitors
 from agents.market_analysis import analyze_market
@@ -157,6 +161,19 @@ def get_latest_analysis(db, model, idea_id: int):
     )
 
 
+def get_latest_valid_analysis(db, model, idea_id: int):
+
+    return (
+        db.query(model)
+        .filter(
+            model.idea_id == idea_id,
+            model.result_json.isnot(None),
+        )
+        .order_by(model.id.desc())
+        .first()
+    )
+
+
 # ============================================================
 # API 1: SUBMIT STARTUP IDEA
 # ============================================================
@@ -166,11 +183,36 @@ def submit_idea(
     idea: IdeaCreate,
     db: Session = Depends(get_db),
 ):
+    if not idea.idea_text or not idea.idea_text.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Startup idea text cannot be empty.",
+        )
 
     # STEP 1: Extract startup details
 
     try:
         extracted_details = extract_idea(idea.idea_text)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        )
+
+    except IdeaExtractionConfigError as exc:
+        logger.error("Idea extraction configuration error: %s", exc)
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        )
+
+    except IdeaExtractionError as exc:
+        logger.error("Idea extraction failed: %s", exc)
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc),
+        )
 
     except Exception as exc:
         logger.exception(
@@ -181,8 +223,8 @@ def submit_idea(
         raise HTTPException(
             status_code=502,
             detail=(
-                "AI idea extraction failed. "
-                "Please check your Groq API configuration."
+                "AI idea extraction failed unexpectedly. "
+                "Please retry or verify your Groq API configuration."
             ),
         )
 
@@ -348,6 +390,9 @@ def submit_idea(
 
     # STEP 8: Competitor Discovery and Comparison
 
+    
+    # STEP 8: Competitor Discovery and Comparison
+
     competitor_analysis = None
     competitor_analysis_status = "error"
     competitor_analysis_error = None
@@ -365,18 +410,23 @@ def submit_idea(
             recommended_target_segment=segment_context.get(
                 "recommended_target_segment"
             ),
-            existing_sources=segment_context.get("sources"),
+            existing_sources=segment_context.get("sources") or web_results,
             existing_web_results=web_results,
         )
 
         competitor_analysis = jsonable_encoder(competitor_result)
+
         if not isinstance(competitor_analysis, dict):
             raise CompetitorAnalysisGenerationError(
                 "Competitor agent returned an invalid result."
             )
 
-        competitor_analysis_status = competitor_analysis.get(
-            "status", "completed"
+        competitor_analysis_error = competitor_analysis.get("error")
+
+        competitor_analysis_status = (
+            "error"
+            if competitor_analysis_error
+            else competitor_analysis.get("status", "completed")
         )
 
         save_analysis(
@@ -385,7 +435,7 @@ def submit_idea(
             idea_id=new_idea.id,
             status=competitor_analysis_status,
             result=competitor_analysis,
-            error=None,
+            error=competitor_analysis_error,
         )
 
     except (
@@ -395,6 +445,7 @@ def submit_idea(
     ) as exc:
         competitor_analysis_error = str(exc)
         competitor_analysis_status = "error"
+
         logger.error("Competitor analysis failed: %s", exc)
 
         save_analysis(
@@ -407,8 +458,13 @@ def submit_idea(
 
     except Exception as exc:
         competitor_analysis_error = "Competitor analysis encountered an unexpected error."
+      
         competitor_analysis_status = "error"
-        logger.exception("Unexpected competitor analysis failure")
+
+        logger.exception(
+            "Unexpected competitor analysis failure: %s",
+            type(exc).__name__,
+        )
 
         save_analysis(
             db=db,

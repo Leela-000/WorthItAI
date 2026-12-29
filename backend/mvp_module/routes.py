@@ -83,11 +83,11 @@ def generate_recommendation(
     # Do not modify the original extracted details.
     agent_details = dict(extracted_details)
 
-    startup_name = (
+    startup_name = str(
         extracted_details.get("startup_name") or "Unnamed Startup"
     ).strip()
 
-    industry = (
+    industry = str(
         extracted_details.get("industry") or "Industry Not Specified"
     ).strip()
 

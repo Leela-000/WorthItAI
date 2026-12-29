@@ -1,20 +1,26 @@
 import json
 import os
+import re
 import time
+from pathlib import Path
 from typing import Any
 
 from dotenv import load_dotenv
 from groq import Groq
 
 
-load_dotenv()
+env_path = Path(__file__).resolve().parents[1] / ".env"
+load_dotenv(env_path)
+
+GROQ_MODEL = (os.getenv("GROQ_MODEL") or "openai/gpt-oss-120b").strip()
+GROQ_TIMEOUT_SECONDS = 60.0
 
 MAX_RETRIES = 2
-MAX_COMPLETION_TOKENS = 4000
+MAX_COMPLETION_TOKENS = 3200
 
 # Maximum characters allowed for additional context.
-MAX_CONTEXT_CHARS = 1200
-MAX_IDEA_CHARS = 3500
+MAX_CONTEXT_CHARS = 750
+MAX_IDEA_CHARS = 2000
 
 ROADMAP_PHASES = ["phase_1", "phase_2", "phase_3"]
 
@@ -30,8 +36,8 @@ VALID_COMPLEXITIES = {
     "High",
 }
 
-api_key = os.getenv("GROQ_API_KEY")
-client = Groq(api_key=api_key) if api_key else None
+_raw_api_key = (os.getenv("GROQ_API_KEY") or "").strip()
+client = Groq(api_key=_raw_api_key, timeout=GROQ_TIMEOUT_SECONDS) if _raw_api_key else None
 
 
 def _compact_context(value: Any, max_chars: int = MAX_CONTEXT_CHARS) -> str:
@@ -58,6 +64,109 @@ def _compact_context(value: Any, max_chars: int = MAX_CONTEXT_CHARS) -> str:
     return serialized
 
 
+def _summarize_customer_segments(segments: Any) -> Any:
+    if not isinstance(segments, list):
+        return segments
+    return [
+        {
+            "segment_name": seg.get("segment_name"),
+            "business_model_type": seg.get("business_model_type"),
+            "needs": (seg.get("needs") or [])[:3],
+            "pain_points": (seg.get("pain_points") or [])[:3],
+            "willingness_to_pay": (seg.get("willingness_to_pay") or {}).get("assessment")
+            if isinstance(seg.get("willingness_to_pay"), dict)
+            else None,
+            "estimated_attractiveness": seg.get("estimated_attractiveness"),
+        }
+        for seg in segments[:4]
+        if isinstance(seg, dict)
+    ]
+
+
+def _summarize_market_opportunity(market_opportunity: Any) -> Any:
+    if not isinstance(market_opportunity, dict):
+        return market_opportunity
+    overview = market_opportunity.get("market_overview") or {}
+    ms = market_opportunity.get("market_size") or {}
+    return {
+        "market_category": overview.get("market_category"),
+        "geographic_scope": overview.get("geographic_scope"),
+        "market_size": {
+            tier: (ms.get(tier) or {}).get("display_value")
+            for tier in ("tam", "sam", "som")
+            if isinstance(ms.get(tier), dict)
+        },
+        "market_opportunities": [
+            {"title": o.get("title"), "description": o.get("description")}
+            for o in (market_opportunity.get("market_opportunities") or [])[:3]
+            if isinstance(o, dict)
+        ],
+        "market_barriers": [
+            {"title": b.get("title"), "description": b.get("description")}
+            for b in (market_opportunity.get("market_barriers") or [])[:3]
+            if isinstance(b, dict)
+        ],
+        "recommendations": [
+            {"title": r.get("title"), "action": r.get("action")}
+            for r in (market_opportunity.get("recommendations") or [])[:3]
+            if isinstance(r, dict)
+        ],
+    }
+
+
+def _summarize_market_demand(market_demand: Any) -> Any:
+    if not isinstance(market_demand, dict):
+        return market_demand
+    return {
+        "demand_summary": market_demand.get("demand_summary"),
+        "existing_customer_problems": (market_demand.get("existing_customer_problems") or [])[:4],
+        "demand_drivers": (market_demand.get("demand_drivers") or [])[:3],
+        "adoption_barriers": (market_demand.get("adoption_barriers") or [])[:3],
+    }
+
+
+def _summarize_competitor_analysis(competitor_analysis: Any) -> Any:
+    if not isinstance(competitor_analysis, dict):
+        return competitor_analysis
+    return {
+        "competitors": [
+            {
+                "company": c.get("company"),
+                "type": c.get("competitor_type"),
+                "features": (c.get("features") or [])[:4],
+                "strengths": (c.get("strengths") or [])[:2],
+                "weaknesses": (c.get("weaknesses") or [])[:2],
+            }
+            for c in (competitor_analysis.get("competitors") or [])[:5]
+            if isinstance(c, dict)
+        ],
+        "market_gaps": [
+            {"gap": g.get("gap"), "affected_customers": g.get("affected_customers")}
+            for g in (competitor_analysis.get("market_gaps") or [])[:3]
+            if isinstance(g, dict)
+        ],
+        "differentiation_opportunities": [
+            {
+                "opportunity": d.get("opportunity"),
+                "explanation": d.get("explanation"),
+                "future_extension": d.get("future_extension"),
+            }
+            for d in (competitor_analysis.get("differentiation_opportunities") or [])[:3]
+            if isinstance(d, dict)
+        ],
+    }
+
+
+def _summarize_recommended_segment(recommended_target_segment: Any) -> Any:
+    if not isinstance(recommended_target_segment, dict):
+        return recommended_target_segment
+    return {
+        "segment_name": recommended_target_segment.get("segment_name"),
+        "rationale": recommended_target_segment.get("rationale"),
+        "initial_go_to_market_focus": recommended_target_segment.get("initial_go_to_market_focus"),
+    }
+
+
 def _build_prompt(
     extracted_details: dict[str, Any],
     customer_segments: Any = None,
@@ -73,11 +182,11 @@ def _build_prompt(
     )
 
     additional_information = {
-        "customer_segments": customer_segments,
-        "recommended_target_segment": recommended_target_segment,
-        "market_opportunity": market_opportunity,
-        "market_demand": market_demand,
-        "competitor_analysis": competitor_analysis,
+        "customer_segments": _summarize_customer_segments(customer_segments),
+        "recommended_target_segment": _summarize_recommended_segment(recommended_target_segment),
+        "market_opportunity": _summarize_market_opportunity(market_opportunity),
+        "market_demand": _summarize_market_demand(market_demand),
+        "competitor_analysis": _summarize_competitor_analysis(competitor_analysis),
     }
 
     # Exclude empty context instead of sending unnecessary tokens.
@@ -437,22 +546,94 @@ def _validate_result(result: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def _normalize_parsed_mvp(result: dict[str, Any]) -> dict[str, Any]:
+    """Normalize minor LLM casing/whitespace quirks without masking missing required fields."""
+    data = dict(result)
+
+    if isinstance(data.get("status"), str):
+        if data["status"].strip().lower() == "completed":
+            data["status"] = "completed"
+
+    priority_map = {p.lower(): p for p in VALID_PRIORITIES}
+    complexity_map = {c.lower(): c for c in VALID_COMPLEXITIES}
+
+    if isinstance(data.get("features"), list):
+        canonical_names = {}
+        norm_features = []
+        for feat in data["features"]:
+            if not isinstance(feat, dict):
+                norm_features.append(feat)
+                continue
+            item = dict(feat)
+            if isinstance(item.get("feature_name"), str):
+                item["feature_name"] = item["feature_name"].strip()
+                canonical_names[item["feature_name"].lower()] = item["feature_name"]
+            if isinstance(item.get("priority"), str):
+                p_norm = priority_map.get(item["priority"].strip().lower())
+                if p_norm:
+                    item["priority"] = p_norm
+            if isinstance(item.get("estimated_complexity"), str):
+                c_norm = complexity_map.get(item["estimated_complexity"].strip().lower())
+                if c_norm:
+                    item["estimated_complexity"] = c_norm
+            norm_features.append(item)
+        data["features"] = norm_features
+
+        if isinstance(data.get("development_roadmap"), dict):
+            raw_roadmap = data["development_roadmap"]
+            if all(p in raw_roadmap for p in ROADMAP_PHASES):
+                clean_roadmap = {}
+                seen_roadmap = set()
+                for phase in ROADMAP_PHASES:
+                    pdata = raw_roadmap.get(phase)
+                    if isinstance(pdata, dict) and isinstance(pdata.get("features"), list):
+                        p_copy = dict(pdata)
+                        mapped_feats = []
+                        for fname in pdata["features"]:
+                            if not isinstance(fname, str):
+                                mapped_feats.append(fname)
+                                continue
+                            matched = canonical_names.get(fname.strip().lower(), fname.strip())
+                            if matched not in seen_roadmap:
+                                mapped_feats.append(matched)
+                                seen_roadmap.add(matched)
+                        p_copy["features"] = mapped_feats
+                        clean_roadmap[phase] = p_copy
+                    else:
+                        clean_roadmap[phase] = pdata
+                data["development_roadmap"] = clean_roadmap
+
+    return data
+
+
 def _parse_response(response: str) -> dict[str, Any]:
+    cleaned = (response or "").strip()
+    result = None
 
     try:
-        result = json.loads(response)
-
-    except json.JSONDecodeError as exc:
-        raise ValueError(
-            f"invalid JSON response: {exc}"
-        ) from exc
+        result = json.loads(cleaned)
+    except json.JSONDecodeError:
+        fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, flags=re.DOTALL)
+        candidate = fenced.group(1) if fenced else None
+        if not candidate:
+            start = cleaned.find("{")
+            end = cleaned.rfind("}")
+            if start != -1 and end != -1 and end > start:
+                candidate = cleaned[start : end + 1]
+        if candidate:
+            try:
+                result = json.loads(candidate)
+            except json.JSONDecodeError as exc:
+                raise ValueError(f"invalid JSON response: {exc}") from exc
+        else:
+            raise ValueError("invalid JSON response: no JSON object found.")
 
     if not isinstance(result, dict):
         raise ValueError(
             "Response must be a JSON object."
         )
 
-    return _validate_result(result)
+    return _validate_result(_normalize_parsed_mvp(result))
 
 
 def _is_retryable_error(error: Exception) -> bool:
@@ -464,10 +645,7 @@ def _is_retryable_error(error: Exception) -> bool:
         "invalid api key",
         "permission denied",
         "insufficient_quota",
-        "rate_limit_exceeded",
-        "rate limit reached",
         "tokens per day",
-        "tokens per minute",
     ]
 
     if any(
@@ -497,15 +675,15 @@ def recommend_mvp_features(
 
     if client is None:
 
-        current_api_key = os.getenv("GROQ_API_KEY")
+        current_api_key = (os.getenv("GROQ_API_KEY") or "").strip()
 
         if not current_api_key:
             raise ValueError(
                 "GROQ_API_KEY is missing. "
-                "Please configure it in your .env file."
+                "Please configure it in backend/.env."
             )
 
-        client = Groq(api_key=current_api_key)
+        client = Groq(api_key=current_api_key, timeout=GROQ_TIMEOUT_SECONDS)
 
     prompt = _build_prompt(
         extracted_details=extracted_details,
@@ -521,10 +699,9 @@ def recommend_mvp_features(
     for attempt in range(MAX_RETRIES):
 
         try:
-
-            response = client.chat.completions.create(
-                model="openai/gpt-oss-120b",
-                messages=[
+            groq_kwargs: dict[str, Any] = {
+                "model": GROQ_MODEL,
+                "messages": [
                     {
                         "role": "system",
                         "content": (
@@ -537,12 +714,16 @@ def recommend_mvp_features(
                         "content": prompt,
                     },
                 ],
-                temperature=0.2,
-                max_completion_tokens=MAX_COMPLETION_TOKENS,
-                response_format={
+                "temperature": 0.2,
+                "max_completion_tokens": MAX_COMPLETION_TOKENS,
+                "response_format": {
                     "type": "json_object"
                 },
-            )
+            }
+            if "gpt-oss" in GROQ_MODEL.lower():
+                groq_kwargs["reasoning_effort"] = "low"
+
+            response = client.chat.completions.create(**groq_kwargs)
 
             content = response.choices[0].message.content
 
@@ -563,7 +744,9 @@ def recommend_mvp_features(
             if not _is_retryable_error(exc):
                 break
 
-            time.sleep(1)
+            err_lower = str(exc).lower()
+            is_tpm = "tokens per minute" in err_lower or "rate_limit" in err_lower or "429" in err_lower
+            time.sleep(5.0 if is_tpm else 1.0)
 
     if isinstance(last_error, ValueError):
         raise ValueError(

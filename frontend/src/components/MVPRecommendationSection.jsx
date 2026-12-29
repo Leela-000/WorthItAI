@@ -145,11 +145,13 @@ function MVPRecommendationSection({
 
   return (
     <section
+      id="mvp-recommendations"
       style={{
         width: "100%",
         margin: "30px 0",
         fontFamily: "inherit",
         color: colors.text,
+        scrollMarginTop: 84,
       }}
     >
       {/* Header */}
@@ -199,7 +201,7 @@ function MVPRecommendationSection({
       </div>
 
       {/* Generate Button */}
-      {!hasResult && !loading && (
+      {!hasResult && !loading && !error && (
         <div
           style={{
             padding: 28,

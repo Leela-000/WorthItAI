@@ -96,6 +96,7 @@ export default function ResultsPage() {
   const marketOpportunity = analysisResult.market_opportunity || null
   const marketOpportunityStatus = analysisResult.market_opportunity_status || null
   const marketOpportunityError = analysisResult.market_opportunity_error || null
+  const competitorAnalysis = analysisResult.competitor_analysis || null
   const swotRiskAnalysis = analysisResult.swot_risk_analysis || null
   const swotRiskAnalysisStatus = analysisResult.swot_risk_analysis_status || null
   const swotRiskAnalysisError = analysisResult.swot_risk_analysis_error || null
@@ -132,30 +133,76 @@ export default function ResultsPage() {
     }
   }
 
+  function swotSafeUpstream(value) {
+    if (!value || typeof value !== 'object') return null
+    const allowed = ['completed', 'partial', 'insufficient_data']
+    if (value.status && !allowed.includes(value.status)) return null
+    return value
+  }
+
   async function handleRetrySwot() {
+    if (isRetryingSwot) return
+
     setIsRetryingSwot(true)
     updateAnalysisResult({ swot_risk_analysis_error: null })
 
     try {
+      const ideaText =
+        extracted.idea_text ||
+        idea.description ||
+        ''
+      const extractedDetails = {
+        ...extracted,
+        startup_name: extracted.startup_name || idea.name || '',
+        industry: extracted.industry || idea.industry || '',
+        problem: extracted.problem || idea.problem || '',
+        solution: extracted.solution || idea.solution || '',
+        target_audience:
+          extracted.target_audience || idea.audience || '',
+        summary: extracted.summary || idea.description || '',
+        ...(ideaText ? { idea_text: ideaText } : {}),
+      }
+      const existingSources = collectResearchSources(analysisResult)
+
       const response = await runSwotRiskAnalysis({
         ideaId: analysisResult.idea_id || null,
-        extractedDetails: extracted,
-        marketOpportunity: analysisResult.market_opportunity || null,
-        competitorAnalysis: analysisResult.competitor_analysis || null,
-        existingSources: collectResearchSources(analysisResult),
-        existingWebResults: results,
+        extractedDetails,
+        marketOpportunity: swotSafeUpstream(marketOpportunity),
+        competitorAnalysis: swotSafeUpstream(competitorAnalysis),
+        existingSources:
+          existingSources.length > 0 ? existingSources : null,
+        existingWebResults: results.length > 0 ? results : null,
       })
-      updateAnalysisResult({
-        swot_risk_analysis: response.swot_risk_analysis,
-        swot_risk_analysis_status: response.swot_risk_analysis_status,
-        swot_risk_analysis_error: response.error || null,
-      })
+
+      if (
+        response?.swot_risk_analysis &&
+        typeof response.swot_risk_analysis === 'object'
+      ) {
+        updateAnalysisResult({
+          swot_risk_analysis: response.swot_risk_analysis,
+          swot_risk_analysis_status:
+            response.swot_risk_analysis_status ||
+            response.swot_risk_analysis.status,
+          swot_risk_analysis_error: response.error || null,
+        })
+      } else {
+        updateAnalysisResult({
+          swot_risk_analysis_error:
+            response?.error ||
+            'SWOT and risk analysis returned no usable result.',
+          ...(swotRiskAnalysis
+            ? {}
+            : { swot_risk_analysis_status: 'error' }),
+        })
+      }
     } catch (error) {
       updateAnalysisResult({
-        swot_risk_analysis: null,
-        swot_risk_analysis_status: 'error',
         swot_risk_analysis_error:
-          error.message || 'Unable to complete SWOT and risk analysis.',
+          error.message ||
+          'Unable to complete SWOT and risk analysis.',
+        ...(swotRiskAnalysis
+          ? {}
+          : { swot_risk_analysis_status: 'error' }),
       })
     } finally {
       setIsRetryingSwot(false)

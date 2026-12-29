@@ -1,5 +1,6 @@
-from typing import List, Literal, Optional
-from pydantic import BaseModel, Field
+﻿from typing import List, Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class IdeaCreate(BaseModel):
@@ -10,18 +11,16 @@ class IdeaResponse(BaseModel):
     id: int
     idea_text: str
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # ---------------------------------------------------------------------------
 # Milestone 2: Market Opportunity & Customer Segmentation Shared Contracts
-# Designed to remain independent from Competitor Discovery & Comparison Agent
-# while enabling clean sequential orchestration.
 # ---------------------------------------------------------------------------
 
 class ExtractedIdeaInput(BaseModel):
     """Normalized extracted startup idea passed into Milestone 2 agents."""
+
     startup_name: Optional[str] = None
     industry: Optional[str] = None
     problem: Optional[str] = None
@@ -33,6 +32,7 @@ class ExtractedIdeaInput(BaseModel):
 
 class ResearchSource(BaseModel):
     """Preserved external web research source retrieved via Tavily."""
+
     title: str
     url: str
     content: str
@@ -45,7 +45,9 @@ class ResearchSource(BaseModel):
 class MarketOverview(BaseModel):
     industry: str = "Not determined"
     market_category: str = "Not determined"
+    market_definition: Optional[str] = None
     geographic_scope: str = "Not specified"
+    target_market_description: Optional[str] = None
     current_market_conditions: str = ""
     relevant_trends_summary: str = ""
     supporting_sources: List[str] = Field(default_factory=list)
@@ -61,24 +63,40 @@ class MarketDemand(BaseModel):
     evidence_of_demand: List[DemandEvidenceItem] = Field(default_factory=list)
     existing_customer_problems: List[str] = Field(default_factory=list)
     demand_drivers: List[str] = Field(default_factory=list)
+    customer_behaviour_insights: List[str] = Field(default_factory=list)
     adoption_barriers: List[str] = Field(default_factory=list)
     emerging_opportunities: List[str] = Field(default_factory=list)
     demand_summary: str = ""
+    demand_limitations: Optional[str] = None
+
+
+class SourceReference(BaseModel):
+    title: Optional[str] = None
+    url: str
 
 
 class MarketMetricEstimate(BaseModel):
-    """Single TAM / SAM / SOM figure only populated when evidence supports it."""
+    """Single TAM / SAM / SOM figure (source-backed, calculated, or transparently estimated)."""
+
     value: Optional[float] = None
     display_value: Optional[str] = None
     unit: Optional[str] = None
     currency: Optional[str] = None
     year: Optional[str] = None
     geographic_scope: Optional[str] = None
+    estimation_type: Optional[Literal["directly_reported", "calculated", "estimated"]] = None
+    estimation_period: Optional[str] = None
+    formula: Optional[str] = None
     source_title: Optional[str] = None
     source_url: Optional[str] = None
     source_date: Optional[str] = None
     assumptions: Optional[str] = None
-    evidence_status: Literal["supported", "partial", "insufficient_data"] = "insufficient_data"
+    context_note: Optional[str] = None
+    input_sources: List[SourceReference] = Field(default_factory=list)
+    missing_evidence: Optional[str] = None
+    evidence_status: Literal[
+        "supported", "partial", "estimated", "insufficient_data"
+    ] = "insufficient_data"
 
 
 class MarketSize(BaseModel):
@@ -87,8 +105,11 @@ class MarketSize(BaseModel):
     som: Optional[MarketMetricEstimate] = None
     currency: Optional[str] = None
     methodology: Optional[str] = None
-    evidence_status: Literal["supported", "partial", "insufficient_data"] = "insufficient_data"
+    evidence_status: Literal[
+        "supported", "partial", "estimated", "insufficient_data"
+    ] = "insufficient_data"
     explanation: str = "Insufficient reliable data to quantify TAM, SAM, or SOM."
+    missing_evidence: List[str] = Field(default_factory=list)
 
 
 class MarketTrend(BaseModel):
@@ -101,6 +122,9 @@ class MarketTrend(BaseModel):
         "new_entrant_opportunity",
     ] = "industry_trend"
     description: str
+    why_it_matters: Optional[str] = None
+    supporting_evidence: Optional[str] = None
+    year: Optional[str] = None
     impact: Literal["positive", "negative", "mixed", "neutral"] = "neutral"
     supporting_sources: List[str] = Field(default_factory=list)
 
@@ -115,13 +139,10 @@ class CustomerProfile(BaseModel):
 
 class WillingnessToPay(BaseModel):
     assessment: str = "Insufficient reliable pricing or willingness-to-pay evidence."
-    evidence_status: Literal["supported", "partial", "insufficient_data"] = "insufficient_data"
+    evidence_status: Literal[
+        "supported", "partial", "insufficient_data"
+    ] = "insufficient_data"
     source_url: Optional[str] = None
-
-
-class SourceReference(BaseModel):
-    title: Optional[str] = None
-    url: str
 
 
 class CustomerSegment(BaseModel):
@@ -136,6 +157,13 @@ class CustomerSegment(BaseModel):
     willingness_to_pay: WillingnessToPay = Field(default_factory=WillingnessToPay)
     estimated_attractiveness: Literal["High", "Medium", "Low"] = "Medium"
     attractiveness_explanation: str = ""
+    accessibility: Optional[str] = None
+    competition_level: Optional[str] = None
+    recommended_priority: Optional[str] = None
+    evidence_status: Literal[
+        "supported", "partial", "insufficient_data"
+    ] = "partial"
+    validation_required: bool = True
     evidence_sources: List[SourceReference] = Field(default_factory=list)
 
 
@@ -150,6 +178,9 @@ class RecommendedTargetSegment(BaseModel):
 class MarketEntryFactor(BaseModel):
     title: str
     description: str
+    relevance_to_startup: Optional[str] = None
+    evidence: Optional[str] = None
+    validation_status: Optional[str] = None
     category: Optional[str] = None
     level: Literal["High", "Medium", "Low"] = "Medium"
     regulatory_concern: bool = False
@@ -164,14 +195,21 @@ class MarketEntryAssessment(BaseModel):
 
 class MarketRecommendation(BaseModel):
     title: str
+    category: Optional[str] = None
     action: str
     rationale: str
+    expected_benefit: Optional[str] = None
+    supporting_evidence: Optional[str] = None
+    supporting_sources: List[str] = Field(default_factory=list)
     priority: Literal["High", "Medium", "Low"] = "Medium"
 
 
 class MarketOpportunityResult(BaseModel):
     """Structured output contract for Market Opportunity & Customer Segmentation Agent."""
-    status: Literal["completed", "partial", "insufficient_data"] = "completed"
+
+    status: Literal[
+        "completed", "partial", "insufficient_data"
+    ] = "completed"
     market_overview: MarketOverview = Field(default_factory=MarketOverview)
     market_demand: MarketDemand = Field(default_factory=MarketDemand)
     market_size: MarketSize = Field(default_factory=MarketSize)
@@ -180,7 +218,9 @@ class MarketOpportunityResult(BaseModel):
     recommended_target_segment: Optional[RecommendedTargetSegment] = None
     market_opportunities: List[MarketEntryFactor] = Field(default_factory=list)
     market_barriers: List[MarketEntryFactor] = Field(default_factory=list)
-    market_entry_assessment: MarketEntryAssessment = Field(default_factory=MarketEntryAssessment)
+    market_entry_assessment: MarketEntryAssessment = Field(
+        default_factory=MarketEntryAssessment
+    )
     recommendations: List[MarketRecommendation] = Field(default_factory=list)
     sources: List[ResearchSource] = Field(default_factory=list)
     limitations: List[str] = Field(default_factory=list)
@@ -196,7 +236,12 @@ class MarketOpportunityRequest(BaseModel):
 class MarketOpportunityResponse(BaseModel):
     message: str
     idea_id: Optional[int] = None
-    market_opportunity_status: Literal["completed", "partial", "insufficient_data", "error"]
+    status: Optional[
+        Literal["completed", "partial", "insufficient_data", "error"]
+    ] = None
+    market_opportunity_status: Optional[
+        Literal["completed", "partial", "insufficient_data", "error"]
+    ] = None
     market_opportunity: Optional[MarketOpportunityResult] = None
     error: Optional[str] = None
 
@@ -345,8 +390,9 @@ class SwotRiskAnalysisResponse(BaseModel):
     error: Optional[str] = None
 
 
+
 # ---------------------------------------------------------------------------
-# Milestone 3: Conversational Advisor shared contracts
+# Conversational Advisor Schemas
 # ---------------------------------------------------------------------------
 
 class ConversationMessage(BaseModel):

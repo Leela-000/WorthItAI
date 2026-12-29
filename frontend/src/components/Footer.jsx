@@ -24,8 +24,7 @@ export default function Footer() {
           <div className="footer__divider" />
 
           <p className="footer__copy">
-            © {new Date().getFullYear()} WorthIt AI · Milestone 1 Prototype ·
-            Sample data is used for demonstration purposes only.
+            © {new Date().getFullYear()} WorthIt AI · AI-Powered Startup Idea Validator
           </p>
         </div>
       </div>

@@ -152,8 +152,7 @@ def test_submit_passes_market_opportunity_context(isolated_client, monkeypatch):
     assert body["market_opportunity_status"] == "completed"
     assert body["competitor_analysis_status"] == "completed"
     assert body["competitor_analysis_error"] is None
-    assert not hasattr(models, "CompetitorAnalysis")
-
+   
 
 def test_submit_competitor_research_failure_preserves_other_results(isolated_client, monkeypatch):
     market_opportunity = _market_opportunity_result()

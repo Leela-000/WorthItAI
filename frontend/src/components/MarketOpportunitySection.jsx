@@ -118,28 +118,48 @@ function SourceLinksList({ sources, urlsOnly = false }) {
   )
 }
 
-function MarketSizeCard({ label, fullLabel, metric }) {
+function MarketSizeCard({ label, fullLabel, metric, fallbackReason }) {
   const hasValue = metric && (metric.display_value || (metric.value !== null && metric.value !== undefined))
+  const status = metric?.evidence_status || (hasValue ? 'partial' : 'insufficient_data')
 
   return (
     <div className={`mo-metric-card ${hasValue ? '' : 'mo-metric-card--empty'}`}>
       <div className="mo-metric-card__header">
         <span className="badge badge--teal">{label}</span>
-        {metric?.evidence_status && (
-          <span
-            className="mo-status-chip"
-            style={
-              metric.evidence_status === 'supported'
-                ? { background: 'var(--color-success-bg)', color: 'var(--color-success)' }
-                : { background: 'var(--color-amber-light)', color: 'var(--color-amber)' }
-            }
-          >
-            {metric.evidence_status === 'supported' ? 'Evidence-backed' : 'Partial evidence'}
+        <span
+          className="mo-status-chip"
+          style={
+            status === 'supported'
+              ? { background: 'var(--color-success-bg)', color: 'var(--color-success)' }
+              : status === 'partial'
+              ? { background: 'var(--color-amber-light)', color: 'var(--color-amber)' }
+              : status === 'estimated'
+              ? { background: 'var(--color-info-bg)', color: 'var(--color-info)' }
+              : { background: 'var(--color-surface-alt)', color: 'var(--color-muted)' }
+          }
+        >
+          {status === 'supported'
+            ? 'Source-backed'
+            : status === 'partial'
+            ? 'Partial source data'
+            : status === 'estimated'
+            ? 'Modeled estimate'
+            : 'Insufficient data'}
+        </span>
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="mo-metric-card__title">{fullLabel}</div>
+        {hasValue && metric.estimation_type && (
+          <span className="tag" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+            {metric.estimation_type === 'directly_reported'
+              ? 'Directly Reported'
+              : metric.estimation_type === 'calculated'
+              ? 'Calculated from Sources'
+              : 'Modeled Estimate'}
           </span>
         )}
       </div>
-
-      <div className="mo-metric-card__title">{fullLabel}</div>
 
       {hasValue ? (
         <>
@@ -147,11 +167,23 @@ function MarketSizeCard({ label, fullLabel, metric }) {
             {metric.display_value || `${metric.currency || ''} ${metric.value} ${metric.unit || ''}`.trim()}
           </div>
           <div className="mo-metric-card__meta">
-            {[metric.currency, metric.geographic_scope, metric.year].filter(Boolean).join(' · ')}
+            {[metric.currency, metric.geographic_scope, metric.estimation_period || metric.year]
+              .filter(Boolean)
+              .join(' · ')}
           </div>
+          {metric.context_note && (
+            <p className="mo-metric-card__assumptions" style={{ marginTop: 4 }}>
+              {metric.context_note}
+            </p>
+          )}
+          {metric.formula && (
+            <div className="mo-metric-card__formula">
+              <strong>Formula:</strong> {metric.formula}
+            </div>
+          )}
           {metric.assumptions && (
             <p className="mo-metric-card__assumptions">
-              <strong>Basis / Assumptions:</strong> {metric.assumptions}
+              <strong>Assumptions & Basis:</strong> {metric.assumptions}
             </p>
           )}
           {metric.source_url && (
@@ -166,10 +198,17 @@ function MarketSizeCard({ label, fullLabel, metric }) {
               <ExternalLink size={12} />
             </a>
           )}
+          {metric.input_sources?.length > 0 && (
+            <div style={{ marginTop: 4 }}>
+              <SourceLinksList sources={metric.input_sources} />
+            </div>
+          )}
         </>
       ) : (
         <div className="mo-metric-card__insufficient">
-          Insufficient reliable evidence to quantify {label}.
+          {metric?.missing_evidence ||
+            fallbackReason ||
+            `Insufficient reliable external evidence to quantify ${label} without fabrication.`}
         </div>
       )}
     </div>
@@ -198,11 +237,13 @@ function MarketSizeChart({ marketSize }) {
   const maxVal = Math.max(...numericMetrics.map(m => m.comparable))
   if (!Number.isFinite(maxVal) || maxVal <= 0) return null
 
+  const hasModeled = numericMetrics.some(m => m.data?.evidence_status === 'estimated')
+
   return (
     <div className="card mo-chart-card">
       <div className="mo-section-subhead">
         <BarChart3 size={16} color="var(--color-teal)" />
-        <span>Evidence-Backed Market Size Comparison</span>
+        <span>Market Size Comparison ({hasModeled ? 'Source-Backed & Modeled Estimates' : 'Evidence-Backed'})</span>
       </div>
       <div className="mo-bars">
         {numericMetrics.map(item => {
@@ -224,7 +265,9 @@ function MarketSizeChart({ marketSize }) {
         })}
       </div>
       <p className="mo-chart-note">
-        Chart plotted strictly from retrieved evidence values (no synthetic estimates).
+        {hasModeled
+          ? 'Includes transparently labeled modeled estimates where direct market reports were unavailable. Validate assumptions with primary customer research.'
+          : 'Chart plotted strictly from retrieved evidence values.'}
       </p>
     </div>
   )
@@ -236,6 +279,7 @@ export default function MarketOpportunitySection({
   errorMessage,
   isLoading,
   onRetry,
+  showSourcesSection = true,
 }) {
   if (isLoading) {
     return (
@@ -367,6 +411,23 @@ export default function MarketOpportunitySection({
             </div>
           </div>
 
+          {(overview.market_definition || overview.target_market_description) && (
+            <div className="mo-two-col" style={{ marginTop: 14 }}>
+              {overview.market_definition && (
+                <div className="mo-bullet-card">
+                  <h4 style={{ marginBottom: 6 }}>Market Definition</h4>
+                  <p style={{ margin: 0, fontSize: '0.875rem' }}>{overview.market_definition}</p>
+                </div>
+              )}
+              {overview.target_market_description && (
+                <div className="mo-bullet-card">
+                  <h4 style={{ marginBottom: 6 }}>Target Market Scope</h4>
+                  <p style={{ margin: 0, fontSize: '0.875rem' }}>{overview.target_market_description}</p>
+                </div>
+              )}
+            </div>
+          )}
+
           {overview.supporting_sources?.length > 0 && (
             <div style={{ marginTop: 14 }}>
               <SourceLinksList sources={overview.supporting_sources} urlsOnly />
@@ -427,6 +488,18 @@ export default function MarketOpportunitySection({
             <BulletCard title="Adoption Barriers" items={demand.adoption_barriers} emptyText="None identified in sources." />
             <BulletCard title="Emerging Opportunities" items={demand.emerging_opportunities} emptyText="None identified in sources." />
           </div>
+
+          {demand.customer_behaviour_insights?.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <BulletCard title="Customer Behaviour Insights" items={demand.customer_behaviour_insights} />
+            </div>
+          )}
+
+          {demand.demand_limitations && (
+            <p style={{ marginTop: 14, marginBottom: 0, fontSize: '0.85rem', color: 'var(--color-muted)' }}>
+              <strong>Demand Research Note:</strong> {demand.demand_limitations}
+            </p>
+          )}
         </div>
       </section>
 
@@ -440,8 +513,8 @@ export default function MarketOpportunitySection({
           <h2>TAM, SAM & SOM Assessment</h2>
         </div>
 
-        {!hasAnyNumericSize || marketSize.evidence_status === 'insufficient_data' ? (
-          <div className="data-unavailable-notice">
+        {(!hasAnyNumericSize || marketSize.evidence_status === 'insufficient_data') && (
+          <div className="data-unavailable-notice" style={{ marginBottom: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
               <AlertTriangle size={18} color="var(--color-amber)" />
               <strong style={{ color: 'var(--color-navy)' }}>
@@ -453,32 +526,63 @@ export default function MarketOpportunitySection({
                 'Retrieved sources did not provide verified numerical TAM, SAM, or SOM estimates. No figures or charts have been fabricated.'}
             </p>
           </div>
-        ) : (
-          <>
-            <div className="mo-three-col">
-              <MarketSizeCard label="TAM" fullLabel="Total Addressable Market" metric={marketSize.tam} />
-              <MarketSizeCard label="SAM" fullLabel="Serviceable Available Market" metric={marketSize.sam} />
-              <MarketSizeCard label="SOM" fullLabel="Serviceable Obtainable Market" metric={marketSize.som} />
-            </div>
+        )}
 
-            {(marketSize.methodology || marketSize.explanation) && (
-              <div className="card" style={{ marginTop: 16, padding: '18px 22px' }}>
-                {marketSize.methodology && (
-                  <p style={{ marginBottom: marketSize.explanation ? 8 : 0, fontSize: '0.9rem' }}>
-                    <strong>Methodology:</strong> {marketSize.methodology}
-                  </p>
-                )}
-                {marketSize.explanation && (
-                  <p style={{ margin: 0, fontSize: '0.9rem' }}>
-                    <strong>Evidence Notes:</strong> {marketSize.explanation}
-                  </p>
-                )}
+        <div className="mo-three-col">
+          <MarketSizeCard
+            label="TAM"
+            fullLabel="Total Addressable Market"
+            metric={marketSize.tam}
+            fallbackReason={marketSize.missing_evidence?.[0]}
+          />
+          <MarketSizeCard
+            label="SAM"
+            fullLabel="Serviceable Available Market"
+            metric={marketSize.sam}
+            fallbackReason={
+              marketSize.tam
+                ? 'Target geography, customer count, or segment-level spend data was not verified in retrieved sources.'
+                : marketSize.missing_evidence?.[1]
+            }
+          />
+          <MarketSizeCard
+            label="SOM"
+            fullLabel="Serviceable Obtainable Market"
+            metric={marketSize.som}
+            fallbackReason={
+              marketSize.sam || marketSize.tam
+                ? 'Verified adoption rate, market share benchmark, or customer acquisition evidence was unavailable.'
+                : marketSize.missing_evidence?.[2]
+            }
+          />
+        </div>
+
+        {(marketSize.methodology || marketSize.explanation || marketSize.missing_evidence?.length > 0) && (
+          <div className="card" style={{ marginTop: 16, padding: '18px 22px' }}>
+            {marketSize.methodology && (
+              <p style={{ marginBottom: 8, fontSize: '0.9rem' }}>
+                <strong>Methodology:</strong> {marketSize.methodology}
+              </p>
+            )}
+            {marketSize.explanation && (
+              <p style={{ marginBottom: marketSize.missing_evidence?.length ? 8 : 0, fontSize: '0.9rem' }}>
+                <strong>Evidence Notes:</strong> {marketSize.explanation}
+              </p>
+            )}
+            {marketSize.missing_evidence?.length > 0 && (
+              <div style={{ fontSize: '0.875rem', color: 'var(--color-text-light)' }}>
+                <strong>Missing Evidence Needed:</strong>
+                <ul style={{ margin: '4px 0 0 18px', lineHeight: 1.6 }}>
+                  {marketSize.missing_evidence.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
               </div>
             )}
-
-            <MarketSizeChart marketSize={marketSize} />
-          </>
+          </div>
         )}
+
+        <MarketSizeChart marketSize={marketSize} />
       </section>
 
       {/* 4. Recommended Target Customer Segment */}
@@ -544,11 +648,23 @@ export default function MarketOpportunitySection({
             {segments.map((seg, idx) => (
               <div key={`${seg.segment_name}-${idx}`} className="card mo-segment-card">
                 <div className="mo-segment-card__head">
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <span className="badge badge--navy">{seg.business_model_type}</span>
                     <span className={levelBadgeClass(seg.estimated_attractiveness)}>
                       {seg.estimated_attractiveness} Attractiveness
                     </span>
+                    <span className="tag" style={{ fontSize: '0.72rem' }}>
+                      {seg.evidence_status === 'supported'
+                        ? 'Source-backed'
+                        : seg.evidence_status === 'insufficient_data'
+                        ? 'Hypothesis'
+                        : 'Partial evidence'}
+                    </span>
+                    {seg.validation_required !== false && (
+                      <span className="badge badge--sample" style={{ fontSize: '0.68rem' }}>
+                        Needs Validation
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -661,11 +777,13 @@ export default function MarketOpportunitySection({
               <thead>
                 <tr>
                   <th>Segment</th>
-                  <th>Model</th>
-                  <th>Attractiveness</th>
-                  <th>Top Pain Point</th>
-                  <th>Primary Motivation</th>
+                  <th>Customer Needs</th>
+                  <th>Pain Points</th>
+                  <th>Market Attractiveness</th>
                   <th>Willingness to Pay</th>
+                  <th>Accessibility</th>
+                  <th>Competition</th>
+                  <th>Recommended Priority</th>
                 </tr>
               </thead>
               <tbody>
@@ -678,19 +796,27 @@ export default function MarketOpportunitySection({
                   >
                     <td>
                       <strong>{seg.segment_name}</strong>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--color-muted)', marginTop: 2 }}>
+                        {seg.business_model_type}
+                      </div>
                       {recommended?.segment_name === seg.segment_name && (
-                        <span className="badge badge--teal" style={{ marginLeft: 8 }}>Recommended</span>
+                        <span className="badge badge--teal" style={{ marginTop: 6 }}>Recommended</span>
                       )}
                     </td>
-                    <td>{seg.business_model_type}</td>
+                    <td>{seg.needs?.slice(0, 2).join('; ') || '—'}</td>
+                    <td>{seg.pain_points?.slice(0, 2).join('; ') || '—'}</td>
                     <td>
                       <span className={levelBadgeClass(seg.estimated_attractiveness)}>
                         {seg.estimated_attractiveness}
                       </span>
                     </td>
-                    <td>{seg.pain_points?.[0] || '—'}</td>
-                    <td>{seg.buying_motivations?.[0] || '—'}</td>
                     <td>{seg.willingness_to_pay?.assessment || 'Insufficient evidence'}</td>
+                    <td>{seg.accessibility || 'Not established'}</td>
+                    <td>{seg.competition_level || 'Not established'}</td>
+                    <td>
+                      {seg.recommended_priority ||
+                        (recommended?.segment_name === seg.segment_name ? 'Primary' : 'Secondary')}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -717,14 +843,27 @@ export default function MarketOpportunitySection({
           <div className="results-two-col">
             {trends.map((trend, idx) => (
               <div key={idx} className="signal-tile">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                  <span className="badge badge--teal">{trendCategoryLabel(trend.category)}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <span className="badge badge--teal">{trendCategoryLabel(trend.category)}</span>
+                    {trend.year && <span className="tag" style={{ fontSize: '0.72rem' }}>{trend.year}</span>}
+                  </div>
                   <span className="mo-status-chip" style={impactBadgeStyle(trend.impact)}>
                     {trend.impact} impact
                   </span>
                 </div>
                 <h4 style={{ marginBottom: 8 }}>{trend.title}</h4>
-                <p style={{ fontSize: '0.9rem', marginBottom: 10 }}>{trend.description}</p>
+                <p style={{ fontSize: '0.9rem', marginBottom: 8 }}>{trend.description}</p>
+                {trend.why_it_matters && (
+                  <p style={{ fontSize: '0.84rem', marginBottom: 8, color: 'var(--color-navy)' }}>
+                    <strong>Why it matters:</strong> {trend.why_it_matters}
+                  </p>
+                )}
+                {trend.supporting_evidence && (
+                  <p style={{ fontSize: '0.82rem', marginBottom: 10, color: 'var(--color-muted)' }}>
+                    <strong>Evidence:</strong> {trend.supporting_evidence}
+                  </p>
+                )}
                 <SourceLinksList sources={trend.supporting_sources} urlsOnly />
               </div>
             ))}
@@ -754,11 +893,26 @@ export default function MarketOpportunitySection({
               <div className="mo-stack">
                 {opportunities.map((op, idx) => (
                   <div key={idx} className="mo-factor-item">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                       <strong>{op.title}</strong>
-                      <span className={levelBadgeClass(op.level)}>{op.level}</span>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        {op.validation_status && (
+                          <span className="tag" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>{op.validation_status}</span>
+                        )}
+                        <span className={levelBadgeClass(op.level)}>{op.level}</span>
+                      </div>
                     </div>
                     <p style={{ fontSize: '0.875rem', marginBottom: 6 }}>{op.description}</p>
+                    {op.relevance_to_startup && (
+                      <p style={{ fontSize: '0.82rem', marginBottom: 4, color: 'var(--color-navy)' }}>
+                        <strong>Relevance:</strong> {op.relevance_to_startup}
+                      </p>
+                    )}
+                    {op.evidence && (
+                      <p style={{ fontSize: '0.8rem', marginBottom: 6, color: 'var(--color-muted)' }}>
+                        <strong>Evidence:</strong> {op.evidence}
+                      </p>
+                    )}
                     <SourceLinksList sources={op.supporting_sources} urlsOnly />
                   </div>
                 ))}
@@ -779,14 +933,27 @@ export default function MarketOpportunitySection({
                   <div key={idx} className="mo-factor-item">
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 4, flexWrap: 'wrap' }}>
                       <strong>{bar.title}</strong>
-                      <div style={{ display: 'flex', gap: 6 }}>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                         {bar.regulatory_concern && (
                           <span className="badge badge--sample">Regulatory</span>
+                        )}
+                        {bar.validation_status && (
+                          <span className="tag" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>{bar.validation_status}</span>
                         )}
                         <span className={levelBadgeClass(bar.level)}>{bar.level}</span>
                       </div>
                     </div>
                     <p style={{ fontSize: '0.875rem', marginBottom: 6 }}>{bar.description}</p>
+                    {bar.relevance_to_startup && (
+                      <p style={{ fontSize: '0.82rem', marginBottom: 4, color: 'var(--color-navy)' }}>
+                        <strong>Impact:</strong> {bar.relevance_to_startup}
+                      </p>
+                    )}
+                    {bar.evidence && (
+                      <p style={{ fontSize: '0.8rem', marginBottom: 6, color: 'var(--color-muted)' }}>
+                        <strong>Evidence:</strong> {bar.evidence}
+                      </p>
+                    )}
                     <SourceLinksList sources={bar.supporting_sources} urlsOnly />
                   </div>
                 ))}
@@ -839,12 +1006,28 @@ export default function MarketOpportunitySection({
                 <div style={{ flex: 1 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
                     <h4 style={{ margin: 0 }}>{rec.title}</h4>
-                    <span className={levelBadgeClass(rec.priority)}>{rec.priority} Priority</span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {rec.category && <span className="badge badge--navy">{rec.category}</span>}
+                      <span className={levelBadgeClass(rec.priority)}>{rec.priority} Priority</span>
+                    </div>
                   </div>
                   <p style={{ marginBottom: 6, fontWeight: 500, color: 'var(--color-navy)' }}>
                     {rec.action}
                   </p>
-                  <p style={{ margin: 0, fontSize: '0.875rem' }}>{rec.rationale}</p>
+                  <p style={{ marginBottom: rec.expected_benefit || rec.supporting_evidence || rec.supporting_sources?.length ? 6 : 0, fontSize: '0.875rem' }}>
+                    {rec.rationale}
+                  </p>
+                  {rec.expected_benefit && (
+                    <p style={{ marginBottom: 6, fontSize: '0.84rem', color: 'var(--color-teal)' }}>
+                      <strong>Expected Benefit:</strong> {rec.expected_benefit}
+                    </p>
+                  )}
+                  {rec.supporting_evidence && (
+                    <p style={{ marginBottom: 8, fontSize: '0.82rem', color: 'var(--color-muted)' }}>
+                      <strong>Supporting Research:</strong> {rec.supporting_evidence}
+                    </p>
+                  )}
+                  <SourceLinksList sources={rec.supporting_sources} urlsOnly />
                 </div>
               </div>
             ))}
@@ -853,6 +1036,7 @@ export default function MarketOpportunitySection({
       </section>
 
       {/* 10. Research Source Links */}
+      {showSourcesSection && (
       <section className="mo-section" id="mo-sources">
         <div className="mo-section-header">
           <div className="mo-section-eyebrow">
@@ -902,6 +1086,7 @@ export default function MarketOpportunitySection({
           </div>
         )}
       </section>
+      )}
     </div>
   )
 }

@@ -19,6 +19,10 @@ from mvp_module.routes import router as mvp_router
 from routes.idea_routes import router as idea_router
 from routes.conversation_routes import router as conversation_router
 
+from dotenv import load_dotenv
+load_dotenv()
+
+# Create database tables
 logger = logging.getLogger(__name__)
 
 # Create database tables (preserve existing Milestone 2 DB and initialize MVP & GTM DBs)
@@ -66,6 +70,11 @@ app.include_router(
 app.include_router(mvp_router)
 app.include_router(gtm_router)
 
+app.include_router(
+    conversation_router,
+    prefix="/api/conversations",
+    tags=["Conversational Advisor"],
+)
 
 @app.get("/")
 def root():

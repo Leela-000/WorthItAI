@@ -334,6 +334,14 @@ def test_fastapi_endpoint_validation_and_success(monkeypatch):
     assert invalid.status_code == 422
 
 
+def test_conversational_advisor_is_documented_in_openapi():
+    operation = app.openapi()["paths"]["/api/conversations/advisor"]["post"]
+
+    assert "Conversational Advisor" in operation["tags"]
+    assert operation["requestBody"]["content"]["application/json"]["schema"]
+    assert "200" in operation["responses"]
+
+
 @pytest.mark.parametrize(
     ("upstream_status", "http_status"),
     [(500, 500), (503, 503), (504, 504), (401, 503), (429, 429)],

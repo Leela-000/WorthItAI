@@ -5,6 +5,7 @@ const DEFAULT_API_BASE_URL = import.meta.env.DEV
 
 function normalizeBaseUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return "";
+
   return rawUrl
     .trim()
     .replace(/\/+$/, "")
@@ -12,7 +13,8 @@ function normalizeBaseUrl(rawUrl) {
 }
 
 const API_BASE_URL =
-  normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL) || DEFAULT_API_BASE_URL;
+  normalizeBaseUrl(import.meta.env.VITE_API_BASE_URL) ||
+  DEFAULT_API_BASE_URL;
 
 export class ApiError extends Error {
   constructor(message, { type = "unknown", status = null, detail = null } = {}) {
@@ -26,26 +28,39 @@ export class ApiError extends Error {
 
 function formatErrorDetail(detail, fallbackMessage) {
   if (!detail) return fallbackMessage;
+
   if (typeof detail === "string") return detail;
+
   if (Array.isArray(detail)) {
-    const msgs = detail
+    const messages = detail
       .map((item) => (typeof item === "string" ? item : item?.msg))
       .filter(Boolean);
-    return msgs.length > 0 ? msgs.join("; ") : fallbackMessage;
+
+    return messages.length > 0 ? messages.join("; ") : fallbackMessage;
   }
+
   if (typeof detail === "object") {
     const base = detail.message || detail.detail || detail.error;
-    if (Array.isArray(detail.missing_fields) && detail.missing_fields.length > 0) {
+
+    if (
+      Array.isArray(detail.missing_fields) &&
+      detail.missing_fields.length > 0
+    ) {
       return `${base || "Missing required fields"}: ${detail.missing_fields.join(", ")}`;
     }
+
     if (typeof base === "string") return base;
   }
+
   return fallbackMessage;
 }
 
-async function requestJson(path, options, fallbackMessage) {
+// Shared API request handler
+async function requestJson(path, options = {}, fallbackMessage) {
   if (!API_BASE_URL) {
-    throw new ApiError("Backend API URL is not configured.", { type: "config" });
+    throw new ApiError("Backend API URL is not configured.", {
+      type: "config",
+    });
   }
 
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
@@ -55,22 +70,30 @@ async function requestJson(path, options, fallbackMessage) {
     response = await fetch(`${API_BASE_URL}${normalizedPath}`, options);
   } catch (err) {
     throw new ApiError(
-      "Unable to connect to the backend server (network or CORS error). If the server is starting up, please wait a few seconds and retry.",
-      { type: "network", detail: err?.message || String(err) }
+      "Unable to connect to the backend server. Please check the connection and try again.",
+      {
+        type: "network",
+        detail: err?.message || String(err),
+      }
     );
   }
 
   let rawText = "";
+
   try {
     rawText = await response.text();
   } catch {
     throw new ApiError(
       `${fallbackMessage} (Failed to read server response, HTTP ${response.status}).`,
-      { type: "network", status: response.status }
+      {
+        type: "network",
+        status: response.status,
+      }
     );
   }
 
   let data = null;
+
   if (rawText) {
     try {
       data = JSON.parse(rawText);
@@ -78,22 +101,32 @@ async function requestJson(path, options, fallbackMessage) {
       if (!response.ok) {
         throw new ApiError(
           `${fallbackMessage} (Server returned HTTP ${response.status}).`,
-          { type: "http", status: response.status }
+          {
+            type: "http",
+            status: response.status,
+          }
         );
       }
+
       throw new ApiError(
-        "The backend returned an unexpected non-JSON response. Please try again.",
-        { type: "invalid_json", status: response.status }
+        "The backend returned an unexpected non-JSON response.",
+        {
+          type: "invalid_json",
+          status: response.status,
+        }
       );
     }
   }
 
   if (!response.ok) {
-    const rawDetail = data && (data.detail ?? data.message ?? data.error);
+    const rawDetail =
+      data && (data.detail ?? data.message ?? data.error);
+
     const serverMessage = formatErrorDetail(
       rawDetail,
       `${fallbackMessage} (HTTP ${response.status}).`
     );
+
     throw new ApiError(serverMessage, {
       type: "http",
       status: response.status,
@@ -104,13 +137,17 @@ async function requestJson(path, options, fallbackMessage) {
   if (!data || typeof data !== "object") {
     throw new ApiError(
       "The backend returned an empty or invalid JSON payload.",
-      { type: "invalid_json", status: response.status }
+      {
+        type: "invalid_json",
+        status: response.status,
+      }
     );
   }
 
   return data;
 }
 
+// 1. Submit startup idea
 export async function submitIdea(ideaText) {
   return requestJson(
     "/api/ideas/submit",
@@ -127,6 +164,7 @@ export async function submitIdea(ideaText) {
   );
 }
 
+// 2. Market opportunity analysis
 export async function runMarketOpportunity({
   ideaId = null,
   extractedDetails,
@@ -149,11 +187,13 @@ export async function runMarketOpportunity({
   );
 }
 
+// 3. Competitor analysis
 export async function runCompetitorAnalysis(ideaId) {
   if (!ideaId) {
-    throw new ApiError("Idea ID is required for competitor analysis.", {
-      type: "config",
-    });
+    throw new ApiError(
+      "Idea ID is required for competitor analysis.",
+      { type: "config" }
+    );
   }
 
   return requestJson(
@@ -168,6 +208,7 @@ export async function runCompetitorAnalysis(ideaId) {
   );
 }
 
+// 4. MVP recommendations
 export async function generateMVPRecommendations({
   extractedDetails,
   customerSegments = null,
@@ -203,6 +244,7 @@ export async function generateMVPRecommendations({
   );
 }
 
+// 5. Go-To-Market strategy
 export async function generateGTMStrategy({
   ideaId = null,
   extractedDetails,
@@ -248,23 +290,9 @@ export async function generateGTMStrategy({
     },
     "Go-To-Market strategy generation failed."
   );
-
-  // const data = await response.json().catch(() => ({}));
-
-  // if (!response.ok) {
-  //   const detail = data.detail;
-
-  //   const errorMessage = Array.isArray(detail)
-  //     ? detail.map((item) => item.msg).join(", ")
-  //     : typeof detail === "object" && detail !== null
-  //       ? detail.message || "MVP recommendation failed."
-  //       : detail || data.message || "MVP recommendation failed.";
-
-  //   throw new Error(errorMessage);
-  // }
-
-  // return data;
 }
+
+// 6. SWOT and Risk Analysis
 export async function runSwotRiskAnalysis({
   ideaId = null,
   extractedDetails,
@@ -273,12 +301,15 @@ export async function runSwotRiskAnalysis({
   existingSources = null,
   existingWebResults = null,
 }) {
-  if (!API_BASE_URL) {
-    throw new Error("Backend API URL is not configured.");
+  if (!extractedDetails || typeof extractedDetails !== "object") {
+    throw new ApiError(
+      "Startup idea details are required for SWOT and risk analysis.",
+      { type: "validation" }
+    );
   }
 
-  const response = await fetch(
-    `${API_BASE_URL}/api/ideas/swot-risk-analysis`,
+  return requestJson(
+    "/api/ideas/swot-risk-analysis",
     {
       method: "POST",
       headers: {
@@ -292,16 +323,7 @@ export async function runSwotRiskAnalysis({
         existing_sources: existingSources,
         existing_web_results: existingWebResults,
       }),
-    }
+    },
+    "SWOT and risk analysis failed."
   );
-
-  const data = await response.json().catch(() => ({}));
-
-  if (!response.ok) {
-    throw new Error(
-      data.detail || data.message || "SWOT and risk analysis failed."
-    );
-  }
-
-  return data;
 }

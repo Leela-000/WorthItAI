@@ -397,21 +397,29 @@ class SwotRiskAnalysisResponse(BaseModel):
 
 class ConversationMessage(BaseModel):
     role: Literal["user", "assistant"]
-    content: str
+    content: str = Field(min_length=1, max_length=4000)
 
 
 class ConversationRequest(BaseModel):
-    question: str
-    user_id: Optional[str] = None
+    """Conversation request. Research is optional and future-agent friendly."""
+    question: str = Field(min_length=1, max_length=4000)
     idea_id: Optional[int] = None
-    research_context: Optional[dict] = None
+    user_id: Optional[str] = Field(default=None, max_length=200)
+    session_id: Optional[str] = Field(default=None, max_length=200)
     startup_idea: Optional[dict] = None
-    session_id: Optional[str] = None
+    research_context: Optional[dict] = None
     conversation_history: Optional[List[ConversationMessage]] = None
 
 
+class ConversationReference(BaseModel):
+    title: str
+    url: str
+
+
 class ConversationResponse(BaseModel):
-    agent: str
-    status: str
+    agent: Literal["Conversational Advisor"]
+    status: Literal["success"]
     answer: str
     session_id: str
+    unavailable_research: List[str] = Field(default_factory=list)
+    references: List[ConversationReference] = Field(default_factory=list)

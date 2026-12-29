@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   AlertTriangle,
+  BookOpen,
   ExternalLink,
   LayoutGrid,
   ListChecks,
@@ -64,6 +65,13 @@ function asList(value) {
   return Array.isArray(value) ? value : []
 }
 
+function firstText(...values) {
+  for (const value of values) {
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
 function levelBadgeClass(level) {
   if (level === 'High') return 'badge badge--teal'
   if (level === 'Low') return 'badge badge--sample'
@@ -86,6 +94,59 @@ function reportedLevel(level) {
   return 'Not reported'
 }
 
+function sourceUrl(source) {
+  if (typeof source === 'string') return source.trim()
+  return typeof source?.url === 'string' ? source.url.trim() : ''
+}
+
+function sourceLabel(source) {
+  if (typeof source === 'string') return source.trim()
+  return firstText(source?.title, source?.url)
+}
+
+function limitationKind(note) {
+  const text = String(note || '').toLowerCase()
+  if (
+    text.includes('omitted') ||
+    text.includes('not supported') ||
+    text.includes('instruction-like') ||
+    text.includes('rejected') ||
+    text.includes('moved out of strengths')
+  ) {
+    return 'rejected'
+  }
+  if (
+    text.includes('insufficient') ||
+    text.includes('not available') ||
+    text.includes('not relevant') ||
+    text.includes('coverage') ||
+    text.includes('fallback') ||
+    text.includes('no retrieved') ||
+    text.includes('failed to retrieve') ||
+    text.includes('did not cover')
+  ) {
+    return 'research'
+  }
+  return 'other'
+}
+
+function partialExplanation(limitations, effectiveStatus) {
+  const kinds = new Set(limitations.map(limitationKind))
+  if (effectiveStatus === 'insufficient_data') {
+    return 'The retrieved research was not sufficient to verify SWOT findings. Missing findings were not filled in.'
+  }
+  if (kinds.has('research') && kinds.has('rejected')) {
+    return 'Some research was incomplete, and some generated claims were omitted because retrieved sources did not support them.'
+  }
+  if (kinds.has('rejected')) {
+    return 'Some generated claims were omitted because retrieved sources did not support them. Grounded findings are still shown.'
+  }
+  if (kinds.has('research')) {
+    return 'Some research was incomplete or too narrow. Only grounded findings from the available sources are shown.'
+  }
+  return 'Only grounded findings are shown. Empty categories were not filled in.'
+}
+
 function RetryButton({ onRetry, disabled, label }) {
   if (!onRetry) return null
   return (
@@ -97,11 +158,7 @@ function RetryButton({ onRetry, disabled, label }) {
 }
 
 function EvidenceLinks({ sources }) {
-  const items = asList(sources).filter(source => {
-    if (!source) return false
-    if (typeof source === 'string') return source.trim().length > 0
-    return Boolean(source.url || source.title)
-  })
+  const items = asList(sources).filter(source => Boolean(sourceUrl(source) || sourceLabel(source)))
   if (items.length === 0) return null
 
   return (
@@ -109,10 +166,8 @@ function EvidenceLinks({ sources }) {
       <div className="swot-evidence-label">Supporting evidence</div>
       <div className="mo-source-pills">
         {items.map((source, index) => {
-          const url = typeof source === 'string' ? source : source.url
-          const label = typeof source === 'string'
-            ? 'Source'
-            : (source.title || 'Source')
+          const url = sourceUrl(source)
+          const label = sourceLabel(source)
           if (!url) {
             return (
               <span key={`${label}-${index}`} className="tag">
@@ -139,8 +194,8 @@ function EvidenceLinks({ sources }) {
 }
 
 function FindingCard({ item }) {
-  const title = typeof item?.finding === 'string' ? item.finding.trim() : ''
-  const description = typeof item?.explanation === 'string' ? item.explanation.trim() : ''
+  const title = firstText(item?.finding, item?.title, item?.text)
+  const description = firstText(item?.explanation, item?.description)
   if (!title) return null
 
   return (
@@ -166,15 +221,13 @@ function SeverityBadge({ level }) {
 }
 
 function RiskCard({ risk }) {
-  const title = typeof risk?.risk === 'string' ? risk.risk.trim() : ''
-  const description = typeof risk?.description === 'string'
-    ? risk.description.trim()
-    : (typeof risk?.explanation === 'string' ? risk.explanation.trim() : '')
+  const title = firstText(risk?.risk, risk?.title, risk?.text)
+  const explanation = firstText(risk?.explanation, risk?.description)
   if (!title) return null
 
   const tone = severityTone(risk.severity)
   const category = categoryLabel(risk.category)
-  const mitigation = typeof risk.mitigation === 'string' ? risk.mitigation.trim() : ''
+  const mitigation = firstText(risk?.mitigation)
 
   return (
     <article className={`card swot-risk ${tone ? `swot-risk--${tone}` : ''}`}>
@@ -183,8 +236,8 @@ function RiskCard({ risk }) {
         <SeverityBadge level={risk.severity} />
       </div>
       <h3 style={{ marginTop: 12, marginBottom: 8 }}>{title}</h3>
-      {description && description !== title && (
-        <p style={{ marginBottom: 0 }}>{description}</p>
+      {explanation && explanation !== title && (
+        <p style={{ marginBottom: 0 }}>{explanation}</p>
       )}
       <dl className="swot-risk__metrics">
         <div>
@@ -211,6 +264,34 @@ function RiskCard({ risk }) {
   )
 }
 
+function SourceCard({ source }) {
+  const url = sourceUrl(source)
+  const label = sourceLabel(source)
+  if (!label && !url) return null
+
+  const meta = [source?.source, source?.published_date].filter(
+    value => typeof value === 'string' && value.trim()
+  )
+
+  return (
+    <article className="card" style={{ padding: 16 }}>
+      <h4 style={{ marginBottom: 6 }}>{label || url}</h4>
+      {meta.length > 0 && (
+        <p style={{ marginBottom: 8, color: 'var(--color-text-light)' }}>{meta.join(' · ')}</p>
+      )}
+      {typeof source?.content === 'string' && source.content.trim() && (
+        <p style={{ marginBottom: url ? 12 : 0 }}>{source.content.trim()}</p>
+      )}
+      {url && (
+        <a href={url} target="_blank" rel="noopener noreferrer" className="mo-source-pill">
+          {url}
+          <ExternalLink size={11} />
+        </a>
+      )}
+    </article>
+  )
+}
+
 export default function SwotRiskSection({
   swotRiskAnalysis,
   status,
@@ -218,7 +299,7 @@ export default function SwotRiskSection({
   isLoading,
   onRetry,
 }) {
-  if (isLoading) {
+  if (isLoading && !swotRiskAnalysis) {
     return (
       <section className="mo-container" id="swot-analysis">
         <div className="card mo-state-card">
@@ -230,14 +311,14 @@ export default function SwotRiskSection({
     )
   }
 
-  if (status === 'error' || (!swotRiskAnalysis && errorMessage)) {
+  if ((status === 'error' || errorMessage) && !swotRiskAnalysis) {
     return (
       <section className="mo-container" id="swot-analysis">
         <div className="card mo-state-card mo-state-card--error">
           <AlertCircle size={32} color="var(--color-error)" />
           <h3>SWOT and Risk Analysis Unavailable</h3>
           <p>{errorMessage || 'SWOT and risk analysis failed.'}</p>
-          <RetryButton onRetry={onRetry} label="Retry SWOT and Risk Analysis" />
+          <RetryButton onRetry={onRetry} disabled={isLoading} label="Retry SWOT and Risk Analysis" />
         </div>
       </section>
     )
@@ -250,7 +331,7 @@ export default function SwotRiskSection({
           <LayoutGrid size={32} color="var(--color-teal)" />
           <h3>SWOT and Risk Analysis</h3>
           <p>No SWOT or risk analysis is available for this idea yet. No findings have been added.</p>
-          <RetryButton onRetry={onRetry} label="Run SWOT and Risk Analysis" />
+          <RetryButton onRetry={onRetry} disabled={isLoading} label="Run SWOT and Risk Analysis" />
         </div>
       </section>
     )
@@ -260,11 +341,36 @@ export default function SwotRiskSection({
   const limitations = asList(swotRiskAnalysis.limitations).filter(item => typeof item === 'string' && item.trim())
   const risks = asList(swotRiskAnalysis.risks)
   const recommendations = asList(swotRiskAnalysis.recommendations)
-  const visibleRisks = risks.filter(item => typeof item?.risk === 'string' && item.risk.trim())
-  const visibleRecommendations = recommendations.filter(item => item?.title || item?.action)
+  const sources = asList(swotRiskAnalysis.sources).filter(source => sourceUrl(source) || sourceLabel(source))
+  const visibleRisks = risks.filter(item => firstText(item?.risk, item?.title, item?.text))
+  const visibleRecommendations = recommendations.filter(item =>
+    firstText(item?.title, item?.action, item?.description)
+  )
 
   return (
     <div className="mo-container" id="swot-analysis">
+      {isLoading && (
+        <div className="mo-banner mo-banner--info">
+          <RefreshCw size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>Refreshing SWOT and risk analysis</strong>
+            <p style={{ margin: '6px 0 0' }}>
+              The previous grounded results stay visible until a valid replacement is returned.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="mo-banner mo-banner--warn">
+          <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+          <div>
+            <strong>SWOT retry did not replace the current results</strong>
+            <p style={{ margin: '6px 0 0' }}>{errorMessage}</p>
+          </div>
+        </div>
+      )}
+
       {(effectiveStatus === 'insufficient_data' || effectiveStatus === 'partial') && (
         <div className={`mo-banner ${effectiveStatus === 'insufficient_data' ? 'mo-banner--warn' : 'mo-banner--info'}`}>
           <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
@@ -274,11 +380,7 @@ export default function SwotRiskSection({
                 ? 'Insufficient evidence for SWOT and risk analysis'
                 : 'Partial SWOT and risk coverage'}
             </strong>
-            <p style={{ margin: '6px 0 0' }}>
-              {effectiveStatus === 'insufficient_data'
-                ? 'Only evidence returned by the analysis is shown. Missing findings were not filled in.'
-                : 'Some upstream research was incomplete. Only grounded findings are shown.'}
-            </p>
+            <p style={{ margin: '6px 0 0' }}>{partialExplanation(limitations, effectiveStatus)}</p>
           </div>
         </div>
       )}
@@ -295,14 +397,18 @@ export default function SwotRiskSection({
             </div>
             <h2>Strengths, Weaknesses, Opportunities and Threats</h2>
           </div>
-          <RetryButton onRetry={onRetry} label="Retry SWOT Analysis" />
+          <RetryButton
+            onRetry={onRetry}
+            disabled={isLoading}
+            label={isLoading ? 'Retrying SWOT Analysis' : 'Retry SWOT Analysis'}
+          />
         </div>
 
         <div className="swot-grid">
           {QUADRANTS.map(quadrant => {
             const Icon = quadrant.icon
-            const findings = asList(swotRiskAnalysis[quadrant.key]).filter(
-              item => typeof item?.finding === 'string' && item.finding.trim()
+            const findings = asList(swotRiskAnalysis[quadrant.key]).filter(item =>
+              firstText(item?.finding, item?.title, item?.text)
             )
             return (
               <section
@@ -347,7 +453,7 @@ export default function SwotRiskSection({
         ) : (
           <div className="results-two-col">
             {visibleRisks.map((risk, index) => (
-              <RiskCard key={`${risk.risk}-${index}`} risk={risk} />
+              <RiskCard key={`${firstText(risk.risk, risk.title) || 'risk'}-${index}`} risk={risk} />
             ))}
           </div>
         )}
@@ -367,34 +473,59 @@ export default function SwotRiskSection({
           </div>
         ) : (
           <div className="mo-stack">
-            {visibleRecommendations.map((item, index) => (
-              <div key={`${item.title || 'recommendation'}-${index}`} className="next-step-item">
-                <div className="next-step-item__num">{index + 1}</div>
-                <div style={{ flex: 1 }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 8,
-                      marginBottom: 6,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <h4 style={{ margin: 0 }}>{item.title || 'Recommendation'}</h4>
-                    {item.priority && (
-                      <span className={levelBadgeClass(item.priority)}>
-                        {item.priority} Priority
-                      </span>
+            {visibleRecommendations.map((item, index) => {
+              const title = firstText(item.title, item.action, item.description) || 'Recommendation'
+              const action = firstText(item.action, item.description)
+              return (
+                <div key={`${title}-${index}`} className="next-step-item">
+                  <div className="next-step-item__num">{index + 1}</div>
+                  <div style={{ flex: 1 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        marginBottom: 6,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <h4 style={{ margin: 0 }}>{title}</h4>
+                      {item.priority && (
+                        <span className={levelBadgeClass(item.priority)}>
+                          {item.priority} Priority
+                        </span>
+                      )}
+                    </div>
+                    {action && (
+                      <p style={{ margin: 0, fontWeight: 500, color: 'var(--color-navy)' }}>
+                        {action}
+                      </p>
                     )}
                   </div>
-                  {item.action && (
-                    <p style={{ margin: 0, fontWeight: 500, color: 'var(--color-navy)' }}>
-                      {item.action}
-                    </p>
-                  )}
                 </div>
-              </div>
+              )
+            })}
+          </div>
+        )}
+      </section>
+
+      <section className="mo-section" id="swot-sources">
+        <div className="mo-section-header">
+          <div className="mo-section-eyebrow">
+            <BookOpen size={14} />
+            Research Sources
+          </div>
+          <h2>Sources Used for SWOT and Risk Analysis</h2>
+        </div>
+        {sources.length === 0 ? (
+          <div className="data-unavailable-notice">
+            No SWOT research sources were returned for this analysis.
+          </div>
+        ) : (
+          <div className="mo-stack">
+            {sources.map((source, index) => (
+              <SourceCard key={`${sourceUrl(source) || sourceLabel(source)}-${index}`} source={source} />
             ))}
           </div>
         )}

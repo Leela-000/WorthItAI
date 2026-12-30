@@ -1,285 +1,284 @@
-import React from "react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  BookOpen,
+  ExternalLink,
+  Layers,
+  ListChecks,
+  RefreshCw,
+  ShieldAlert,
+  Sparkles,
+  Target,
+} from 'lucide-react'
 
-const toArray = (value) => (Array.isArray(value) ? value : []);
+const toArray = (value) => (Array.isArray(value) ? value : [])
 
-const displayValue = (value, fallback = "Not available") => {
-  if (value === null || value === undefined || value === "") {
-    return fallback;
+const displayValue = (value, fallback = 'Not available') => {
+  if (value === null || value === undefined || value === '') {
+    return fallback
   }
-  return value;
-};
+  return value
+}
 
 const parseAnalysis = (input) => {
-  if (!input) return null;
+  if (!input) return null
 
-  let data = input;
+  let data = input
 
-  if (typeof data === "string") {
+  if (typeof data === 'string') {
     try {
-      data = JSON.parse(data);
+      data = JSON.parse(data)
     } catch {
-      return null;
+      return null
     }
   }
 
-  if (data?.result_json) data = data.result_json;
+  if (data?.result_json) data = data.result_json
 
-  if (typeof data === "string") {
+  if (typeof data === 'string') {
     try {
-      data = JSON.parse(data);
+      data = JSON.parse(data)
     } catch {
-      return null;
+      return null
     }
   }
 
-  if (data?.result && typeof data.result === "object") {
-    data = data.result;
+  if (data?.result && typeof data.result === 'object') {
+    data = data.result
   }
 
-  if (data?.analysis && typeof data.analysis === "object") {
-    data = data.analysis;
+  if (data?.analysis && typeof data.analysis === 'object') {
+    data = data.analysis
   }
 
-  return data;
-};
+  return data
+}
 
 const getStatusLabel = (status) => {
   const labels = {
-    completed: "Completed",
-    partial: "Partially completed",
-    insufficient_data: "Insufficient data",
-  };
-
-  return labels[status] || "Not available";
-};
-
-const getStatusClass = (status) => {
-  const classes = {
-    completed: "bg-green-100 text-green-800",
-    partial: "bg-yellow-100 text-yellow-800",
-    insufficient_data: "bg-gray-100 text-gray-700",
-  };
-
-  return classes[status] || "bg-gray-100 text-gray-700";
-};
-
-function SectionHeader({ title, description }) {
-  return (
-    <div className="mb-4">
-      <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
-      {description && (
-        <p className="mt-1 text-sm text-gray-500">{description}</p>
-      )}
-    </div>
-  );
+    completed: 'Completed',
+    partial: 'Partially Completed',
+    insufficient_data: 'Limited Evidence',
+  }
+  return labels[status] || 'Not available'
 }
 
-function DetailList({
-  title,
-  items,
-  emptyMessage = "No information available.",
-}) {
+function getStatusChipStyle(status) {
+  if (status === 'completed') {
+    return { background: 'var(--color-success-bg)', color: 'var(--color-success)' }
+  }
+  if (status === 'partial' || status === 'insufficient_data') {
+    return { background: 'var(--color-amber-light)', color: 'var(--color-amber)' }
+  }
+  return { background: 'var(--color-surface-alt)', color: 'var(--color-muted)' }
+}
+
+function getCategoryBadgeClass(category) {
+  if (category === 'direct') return 'badge badge--teal'
+  if (category === 'indirect') return 'badge badge--navy'
+  if (category === 'substitute') return 'badge badge--amber'
+  return 'badge badge--sample'
+}
+
+function getCategoryLabel(category) {
+  const labels = {
+    direct: 'Direct Competitor',
+    indirect: 'Indirect Competitor',
+    substitute: 'Substitute',
+  }
+  return labels[category] || 'Competitor'
+}
+
+function getPriorityBadgeClass(priority) {
+  if (priority === 'High') return 'badge badge--teal'
+  if (priority === 'Low') return 'badge badge--sample'
+  return 'badge badge--amber'
+}
+
+function scrollToSources(e) {
+  const target = document.getElementById('src-competitor') || document.getElementById('mo-sources')
+  if (target) {
+    e.preventDefault()
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+}
+
+function DetailList({ title, items, emptyMessage = 'No information available.' }) {
   const values = toArray(items).filter(
-    (item) => item !== null && item !== undefined && item !== ""
-  );
+    (item) => item !== null && item !== undefined && item !== ''
+  )
 
   return (
-    <div>
-      {title && (
-        <h4 className="mb-2 text-sm font-semibold text-gray-800">{title}</h4>
-      )}
-
+    <div className="comp-list-block">
+      {title && <strong className="comp-list-block__title">{title}</strong>}
       {values.length > 0 ? (
-        <ul className="list-disc space-y-1 pl-5 text-sm text-gray-700">
+        <ul>
           {values.map((item, index) => (
             <li key={index}>
-              {typeof item === "string"
+              {typeof item === 'string'
                 ? item
                 : displayValue(item?.title || item?.description)}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-gray-500">{emptyMessage}</p>
+        <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--color-muted)' }}>
+          {emptyMessage}
+        </p>
       )}
     </div>
-  );
+  )
 }
 
-function SourceLinks({ sources }) {
+function EvidencePills({ sources }) {
   const validSources = toArray(sources).filter(
-    (source) =>
-      source &&
-      typeof source.url === "string" &&
-      source.url.trim()
-  );
+    (source) => source && typeof source.url === 'string' && source.url.trim()
+  )
 
-  if (!validSources.length) {
-    return (
-      <p className="text-sm text-gray-500">No research sources available.</p>
-    );
-  }
+  if (!validSources.length) return null
 
   return (
-    <div className="space-y-3">
-      {validSources.map((source, index) => (
-        <div
-          key={`${source.url}-${index}`}
-          className="rounded-lg border border-gray-200 p-3"
-        >
+    <div style={{ marginTop: 8 }}>
+      <div className="swot-evidence-label">Supporting evidence</div>
+      <div className="mo-source-pills">
+        {validSources.map((source, index) => (
           <a
+            key={`${source.url}-${index}`}
             href={source.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-blue-600 hover:underline"
+            className="mo-source-pill"
           >
-            {displayValue(source.title, source.url)} ↗
+            {displayValue(source.title, 'Source')}
+            <ExternalLink size={11} />
           </a>
-
-          {source.source && (
-            <p className="mt-1 text-xs text-gray-500">
-              Source: {source.source}
-            </p>
-          )}
-
-          {source.published_date && (
-            <p className="text-xs text-gray-500">
-              Published: {source.published_date}
-            </p>
-          )}
-
-          {source.content && (
-            <p className="mt-2 text-sm text-gray-600">
-              {source.content}
-            </p>
-          )}
-
-          {source.credibility_tier && (
-            <span className="mt-2 inline-block rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600">
-              {source.credibility_tier}
-            </span>
-          )}
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
-  );
+  )
 }
 
 function CompetitorCard({ competitor, index }) {
-  const pricing = competitor.pricing || {};
-
-  const categoryLabels = {
-    direct: "Direct competitor",
-    indirect: "Indirect competitor",
-    substitute: "Substitute",
-  };
+  const pricing = competitor.pricing || {}
 
   const evidenceLabels = {
-    supported: "Supported",
-    partial: "Partially supported",
-    insufficient_data: "Insufficient evidence",
-  };
+    supported: 'Supported',
+    partial: 'Partially supported',
+    insufficient_data: 'Limited evidence',
+  }
 
   return (
-    <article className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h4 className="text-lg font-semibold text-gray-900">
-          {index + 1}. {displayValue(competitor.name, "Unnamed competitor")}
-        </h4>
+    <article className="card comp-card">
+      <div className="comp-card__top">
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <h3 style={{ margin: 0, fontSize: '1.15rem' }}>
+            {index + 1}. {displayValue(competitor.name, 'Unnamed competitor')}
+          </h3>
+          {competitor.website && (
+            <a
+              href={competitor.website}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mo-source-link"
+              style={{ marginTop: 4 }}
+            >
+              Visit website
+              <ExternalLink size={12} />
+            </a>
+          )}
+        </div>
 
-        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-          {categoryLabels[competitor.category] || "Competitor"}
+        <span className={getCategoryBadgeClass(competitor.category)}>
+          {getCategoryLabel(competitor.category)}
         </span>
       </div>
 
-      <p className="mb-3 text-sm text-gray-700">
+      <p style={{ margin: 0, fontSize: '0.92rem' }}>
         {displayValue(competitor.description)}
       </p>
 
-      {competitor.website && (
-        <a
-          href={competitor.website}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mb-3 inline-block text-sm text-blue-600 hover:underline"
-        >
-          Visit website ↗
-        </a>
-      )}
-
-      <div className="grid gap-4 md:grid-cols-2">
-        <div>
-          <h5 className="mb-1 text-sm font-semibold text-gray-800">
-            Target customers
-          </h5>
-          <p className="text-sm text-gray-600">
+      <div className="mo-two-col">
+        <div className="comp-pricing-box" style={{ marginTop: 0 }}>
+          <strong style={{ color: 'var(--color-navy)', display: 'block', marginBottom: 4 }}>
+            Target Customers
+          </strong>
+          <p style={{ margin: 0, fontSize: '0.85rem' }}>
             {displayValue(competitor.target_customers)}
           </p>
         </div>
 
-        <div>
-          <h5 className="mb-1 text-sm font-semibold text-gray-800">
-            Pricing information
-          </h5>
-
-          <p className="text-sm text-gray-600">
+        <div className="comp-pricing-box" style={{ marginTop: 0 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              flexWrap: 'wrap',
+              marginBottom: 4,
+            }}
+          >
+            <strong style={{ color: 'var(--color-navy)' }}>Pricing Information</strong>
+            <span className="tag">
+              {evidenceLabels[pricing.evidence_status] || 'Status unavailable'}
+            </span>
+          </div>
+          <p style={{ margin: 0, fontSize: '0.85rem' }}>
             {displayValue(pricing.summary)}
           </p>
-
-          <span className="mt-2 inline-block rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-600">
-            {evidenceLabels[pricing.evidence_status] ||
-              "Evidence status unavailable"}
-          </span>
-
           {pricing.source_url && (
             <a
               href={pricing.source_url}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-2 block text-xs text-blue-600 hover:underline"
+              className="mo-source-link"
+              style={{ marginTop: 6 }}
             >
-              View pricing source ↗
+              Pricing source
+              <ExternalLink size={12} />
             </a>
           )}
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <DetailList title="Key features" items={competitor.key_features} />
+      <div className="mo-two-col">
+        <DetailList title="Key Features" items={competitor.key_features} />
         <DetailList title="Strengths" items={competitor.strengths} />
         <DetailList title="Weaknesses" items={competitor.weaknesses} />
 
-        <div>
-          <h5 className="mb-2 text-sm font-semibold text-gray-800">
-            Differentiation compared with your idea
-          </h5>
-          <p className="text-sm text-gray-700">
+        <div className="mo-note-box" style={{ marginTop: 0 }}>
+          <strong style={{ color: 'var(--color-navy)' }}>
+            Differentiation vs. Your Idea
+          </strong>
+          <p style={{ margin: '6px 0 0', fontSize: '0.86rem' }}>
             {displayValue(competitor.differentiation_vs_idea)}
           </p>
         </div>
       </div>
 
       {toArray(competitor.evidence_sources).length > 0 && (
-        <div className="mt-4 border-t border-gray-100 pt-4">
-          <h5 className="mb-2 text-sm font-semibold text-gray-800">
-            Competitor evidence
-          </h5>
-          <SourceLinks sources={competitor.evidence_sources} />
+        <div
+          style={{
+            paddingTop: 10,
+            borderTop: '1px solid var(--color-border)',
+          }}
+        >
+          <EvidencePills sources={competitor.evidence_sources} />
         </div>
       )}
     </article>
-  );
+  )
 }
 
-function ComparisonSection({ rows }) {
-  const validRows = toArray(rows);
+function ComparisonTable({ rows }) {
+  const validRows = toArray(rows)
 
   if (!validRows.length) {
     return (
-      <p className="text-sm text-gray-500">
-        No supported competitor comparison is available.
-      </p>
-    );
+      <div className="data-unavailable-notice">
+        No supported competitor comparison matrix is available yet.
+      </div>
+    )
   }
 
   const competitorNames = [
@@ -288,89 +287,72 @@ function ComparisonSection({ rows }) {
         toArray(row.cells).map((cell) => cell.competitor_name)
       )
     ),
-  ];
+  ]
 
   return (
-    <div className="overflow-x-auto rounded-lg border border-gray-200">
-      <table className="w-full min-w-[500px] border-collapse text-left text-sm">
-        <thead className="bg-gray-50">
-          <tr>
-            <th className="border-b border-gray-200 p-3 font-semibold text-gray-800">
-              Comparison dimension
-            </th>
+    <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div className="comp-table-wrap">
+        <table className="mo-table comp-table">
+          <thead>
+            <tr>
+              <th>Comparison Dimension</th>
+              {competitorNames.map((name, index) => (
+                <th key={`${name}-${index}`}>{name}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {validRows.map((row, rowIndex) => {
+              const cellMap = new Map(
+                toArray(row.cells).map((cell) => [cell.competitor_name, cell.value])
+              )
 
-            {competitorNames.map((name, index) => (
-              <th
-                key={`${name}-${index}`}
-                className="border-b border-gray-200 p-3 font-semibold text-gray-800"
-              >
-                {name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-
-        <tbody>
-          {validRows.map((row, rowIndex) => {
-            const cellMap = new Map(
-              toArray(row.cells).map((cell) => [
-                cell.competitor_name,
-                cell.value,
-              ])
-            );
-
-            return (
-              <tr key={`${row.dimension}-${rowIndex}`}>
-                <td className="border-b border-gray-100 bg-gray-50 p-3 font-medium text-gray-800">
-                  {row.dimension}
-                </td>
-
-                {competitorNames.map((name, cellIndex) => (
-                  <td
-                    key={`${name}-${cellIndex}`}
-                    className="border-b border-gray-100 p-3 text-gray-700"
-                  >
-                    {displayValue(cellMap.get(name))}
+              return (
+                <tr key={`${row.dimension}-${rowIndex}`}>
+                  <td style={{ fontWeight: 600, color: 'var(--color-navy)' }}>
+                    {row.dimension}
                   </td>
-                ))}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                  {competitorNames.map((name, cellIndex) => (
+                    <td key={`${name}-${cellIndex}`}>
+                      {displayValue(cellMap.get(name))}
+                    </td>
+                  ))}
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
-  );
+  )
 }
 
-function RecommendationCard({ recommendation }) {
-  const priorityClasses = {
-    High: "bg-red-100 text-red-700",
-    Medium: "bg-yellow-100 text-yellow-700",
-    Low: "bg-green-100 text-green-700",
-  };
-
+function RecommendationItem({ recommendation, index }) {
   return (
-    <div className="rounded-lg border border-gray-200 p-4">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold text-gray-900">
-          {recommendation.title}
-        </h4>
-
-        <span
-          className={`rounded-full px-2 py-1 text-xs font-medium ${
-            priorityClasses[recommendation.priority] ||
-            "bg-gray-100 text-gray-700"
-          }`}
+    <div className="next-step-item">
+      <div className="next-step-item__num">{index + 1}</div>
+      <div style={{ flex: 1 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 8,
+            marginBottom: 6,
+            flexWrap: 'wrap',
+          }}
         >
-          {recommendation.priority || "Medium"} priority
-        </span>
+          <h4 style={{ margin: 0 }}>{recommendation.title}</h4>
+          <span className={getPriorityBadgeClass(recommendation.priority)}>
+            {recommendation.priority || 'Medium'} Priority
+          </span>
+        </div>
+        <p style={{ margin: 0, fontSize: '0.9rem' }}>
+          {displayValue(recommendation.action)}
+        </p>
       </div>
-
-      <p className="text-sm text-gray-700">
-        {displayValue(recommendation.action)}
-      </p>
     </div>
-  );
+  )
 }
 
 export default function CompetitorAnalysisSection({
@@ -380,135 +362,143 @@ export default function CompetitorAnalysisSection({
   loading = false,
   onRerun,
 }) {
-  const result = parseAnalysis(analysis);
-  const effectiveStatus = status || result?.status;
+  const result = parseAnalysis(analysis)
+  const effectiveStatus = status || result?.status
 
   if (loading) {
     return (
-      <div className="rounded-xl border border-gray-200 bg-white p-6 text-center">
-        <p className="text-sm text-gray-600">
-          Researching competitors and analysing available evidence...
-        </p>
+      <div className="mo-container">
+        <div className="card mo-state-card">
+          <div className="loading-spinner" />
+          <h3>Researching Competitors</h3>
+          <p>Analysing direct, indirect, and substitute alternatives from retrieved evidence.</p>
+        </div>
       </div>
-    );
+    )
   }
 
-  if (effectiveStatus === "error" || (!result && error)) {
+  if (effectiveStatus === 'error' || (!result && error)) {
     return (
-      <div className="rounded-xl border border-red-200 bg-red-50 p-5">
-        <h3 className="font-semibold text-red-800">
-          Competitor analysis could not be completed
-        </h3>
-
-        <p className="mt-2 text-sm text-red-700">
-          {typeof error === "string"
-            ? error
-            : error?.message || "An unexpected error occurred."}
-        </p>
-
-        {onRerun && (
-          <button
-            type="button"
-            onClick={onRerun}
-            className="mt-4 rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-          >
-            Retry analysis
-          </button>
-        )}
+      <div className="mo-container">
+        <div className="card mo-state-card mo-state-card--error">
+          <AlertCircle size={28} color="var(--color-error)" />
+          <h3>Competitor Analysis Unavailable</h3>
+          <p>
+            {typeof error === 'string'
+              ? error
+              : error?.message || 'An unexpected error occurred while analysing competitors.'}
+          </p>
+          {onRerun && (
+            <button type="button" className="btn btn--primary" onClick={onRerun}>
+              <RefreshCw size={15} />
+              Retry Analysis
+            </button>
+          )}
+        </div>
       </div>
-    );
+    )
   }
 
   if (!result) {
     return (
-      <div className="rounded-xl border border-gray-200 bg-white p-6">
-        <p className="text-sm text-gray-600">
-          No competitor analysis is available yet.
-        </p>
-
-        {onRerun && (
-          <button
-            type="button"
-            onClick={onRerun}
-            className="mt-4 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-          >
-            Run competitor analysis
-          </button>
-        )}
+      <div className="mo-container">
+        <div className="card mo-state-card">
+          <Target size={28} color="var(--color-teal)" />
+          <h3>Competitor Analysis Not Run Yet</h3>
+          <p>Discover direct competitors, indirect alternatives, pricing signals, and competitive gaps.</p>
+          {onRerun && (
+            <button type="button" className="btn btn--primary" onClick={onRerun}>
+              <RefreshCw size={15} />
+              Run Competitor Analysis
+            </button>
+          )}
+        </div>
       </div>
-    );
+    )
   }
 
-  const competitors = toArray(result.competitors);
-  const recommendations = toArray(result.recommendations);
+  const competitors = toArray(result.competitors)
+  const recommendations = toArray(result.recommendations)
+  const gaps = toArray(result.competitive_gaps)
+  const threats = toArray(result.threats)
+  const sources = toArray(result.sources).filter(
+    (source) => source && typeof source.url === 'string' && source.url.trim()
+  )
+  const limitations = toArray(result.limitations)
+  const queries = toArray(result.research_queries_used)
 
-  const directCount = competitors.filter(
-    (item) => item.category === "direct"
-  ).length;
-
-  const indirectCount = competitors.filter(
-    (item) => item.category === "indirect"
-  ).length;
-
-  const substituteCount = competitors.filter(
-    (item) => item.category === "substitute"
-  ).length;
+  const directCount = competitors.filter((item) => item.category === 'direct').length
+  const indirectCount = competitors.filter((item) => item.category === 'indirect').length
+  const substituteCount = competitors.filter((item) => item.category === 'substitute').length
 
   return (
-    <div className="space-y-8">
-      <section className="rounded-xl border border-gray-200 bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="mo-container">
+      {/* Header & Overview Stats Card */}
+      <div className="card comp-hero-card">
+        <div className="comp-section-header" style={{ marginBottom: 18 }}>
           <div>
-            <h2 className="text-xl font-bold text-gray-900">
-              Competitor Analysis
-            </h2>
-            <p className="mt-1 text-sm text-gray-500">
-              Competitor discovery, evidence review and competitive positioning.
+            <div className="mo-section-eyebrow" style={{ marginBottom: 6 }}>
+              <Target size={14} />
+              Competitive Landscape
+            </div>
+            <h2 style={{ margin: '0 0 6px' }}>Competitor Analysis</h2>
+            <p style={{ margin: 0, color: 'var(--color-muted)' }}>
+              Competitor discovery, evidence review, pricing context, and competitive positioning.
             </p>
           </div>
 
-          <span
-            className={`rounded-full px-3 py-1 text-sm font-medium ${getStatusClass(
-              effectiveStatus
-            )}`}
-          >
-            {getStatusLabel(effectiveStatus)}
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span className="mo-status-chip" style={getStatusChipStyle(effectiveStatus)}>
+              {getStatusLabel(effectiveStatus)}
+            </span>
+            {onRerun && (
+              <button type="button" className="btn btn--outline btn--sm" onClick={onRerun}>
+                <RefreshCw size={14} />
+                Rerun Analysis
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <div className="comp-stats-grid">
           {[
-            ["Total competitors", competitors.length],
-            ["Direct competitors", directCount],
-            ["Indirect competitors", indirectCount],
-            ["Substitutes", substituteCount],
+            ['Total Competitors', competitors.length],
+            ['Direct Competitors', directCount],
+            ['Indirect Competitors', indirectCount],
+            ['Substitutes', substituteCount],
           ].map(([label, value]) => (
-            <div key={label} className="rounded-lg bg-gray-50 p-4">
-              <p className="text-2xl font-bold text-gray-900">{value}</p>
-              <p className="text-xs text-gray-500">{label}</p>
+            <div key={label} className="comp-stat-tile overview-stat">
+              <span className="overview-stat__value">{value}</span>
+              <span className="overview-stat__label">{label}</span>
             </div>
           ))}
         </div>
 
-        {onRerun && (
-          <button
-            type="button"
-            onClick={onRerun}
-            className="mt-5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-          >
-            Rerun competitor analysis
-          </button>
+        {effectiveStatus === 'partial' && (
+          <div className="mo-banner mo-banner--warn" style={{ marginTop: 16 }}>
+            <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>
+              Some competitor details (such as pricing or feature specs) were limited in the retrieved sources. Only verified findings are displayed.
+            </span>
+          </div>
         )}
-      </section>
+      </div>
 
-      <section>
-        <SectionHeader
-          title="Identified Competitors"
-          description="Companies and alternatives identified through available research."
-        />
+      {/* Identified Competitors */}
+      <section className="mo-section">
+        <div className="mo-section-header">
+          <div className="mo-section-eyebrow">
+            <Target size={14} />
+            Market Players
+          </div>
+          <h2>Identified Competitors</h2>
+          <p style={{ color: 'var(--color-muted)', marginTop: 4 }}>
+            Companies and alternatives verified through available web research.
+          </p>
+        </div>
 
         {competitors.length > 0 ? (
-          <div className="space-y-4">
+          <div className="mo-stack">
             {competitors.map((competitor, index) => (
               <CompetitorCard
                 key={`${competitor.name}-${index}`}
@@ -518,94 +508,137 @@ export default function CompetitorAnalysisSection({
             ))}
           </div>
         ) : (
-          <p className="rounded-lg bg-gray-50 p-4 text-sm text-gray-600">
+          <div className="data-unavailable-notice">
             No sufficiently supported competitors were identified in the retrieved research.
-          </p>
+          </div>
         )}
       </section>
 
-      <section>
-        <SectionHeader
-          title="Competitor Comparison"
-          description="Comparison across the dimensions returned by the research agent."
-        />
-        <ComparisonSection rows={result.comparison_rows} />
+      {/* Competitor Comparison Matrix */}
+      <section className="mo-section">
+        <div className="mo-section-header">
+          <div className="mo-section-eyebrow">
+            <Layers size={14} />
+            Side-by-Side Comparison
+          </div>
+          <h2>Competitor Comparison</h2>
+          <p style={{ color: 'var(--color-muted)', marginTop: 4 }}>
+            Comparison across key product, market, and positioning dimensions.
+          </p>
+        </div>
+        <ComparisonTable rows={result.comparison_rows} />
       </section>
 
-      <section>
-        <SectionHeader
-          title="Identified Competitive Gaps"
-          description="Potential unmet needs or areas where existing solutions may be limited."
-        />
-        <DetailList
-          items={result.competitive_gaps}
-          emptyMessage="No sufficiently supported competitive gaps were identified."
-        />
+      {/* Gaps & Threats Two-Column Layout */}
+      <section className="mo-section">
+        <div className="mo-two-col">
+          <div className="card">
+            <div className="mo-section-eyebrow" style={{ marginBottom: 8 }}>
+              <Sparkles size={14} />
+              Opportunities
+            </div>
+            <h3 style={{ marginBottom: 12 }}>Competitive Gaps</h3>
+            <DetailList
+              items={gaps}
+              emptyMessage="No sufficiently supported competitive gaps were identified."
+            />
+          </div>
+
+          <div className="card">
+            <div className="mo-section-eyebrow" style={{ marginBottom: 8, color: 'var(--color-amber)' }}>
+              <ShieldAlert size={14} />
+              Watchlist
+            </div>
+            <h3 style={{ marginBottom: 12 }}>Competitive Threats</h3>
+            <DetailList
+              items={threats}
+              emptyMessage="No specific competitive threats were returned."
+            />
+          </div>
+        </div>
       </section>
 
-      <section>
-        <SectionHeader
-          title="Competitive Threats"
-          description="Potential risks arising from existing competitors and alternatives."
-        />
-        <DetailList
-          items={result.threats}
-          emptyMessage="No specific competitive threats were returned."
-        />
-      </section>
-
-      <section>
-        <SectionHeader
-          title="Differentiation Recommendations"
-          description="Suggested actions to strengthen your startup's competitive position."
-        />
+      {/* Differentiation Recommendations */}
+      <section className="mo-section">
+        <div className="mo-section-header">
+          <div className="mo-section-eyebrow">
+            <ListChecks size={14} />
+            Positioning
+          </div>
+          <h2>Differentiation Recommendations</h2>
+          <p style={{ color: 'var(--color-muted)', marginTop: 4 }}>
+            Suggested actions to sharpen your startup&apos;s competitive advantage.
+          </p>
+        </div>
 
         {recommendations.length > 0 ? (
-          <div className="space-y-3">
+          <div className="mo-stack">
             {recommendations.map((recommendation, index) => (
-              <RecommendationCard
+              <RecommendationItem
                 key={`${recommendation.title}-${index}`}
                 recommendation={recommendation}
+                index={index}
               />
             ))}
           </div>
         ) : (
-          <p className="text-sm text-gray-500">
-            No recommendations are currently available.
-          </p>
+          <div className="data-unavailable-notice">
+            No differentiation recommendations are currently available.
+          </div>
         )}
       </section>
 
-      <section>
-        <SectionHeader
-          title="Research Sources"
-          description="External sources retrieved during competitor research."
-        />
-        <SourceLinks sources={result.sources} />
+      {/* Compact Pointer to Organized Research Sources */}
+      <section className="mo-section">
+        <div className="card" style={{ padding: 20 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <BookOpen size={18} color="var(--color-teal)" />
+              <div>
+                <strong style={{ color: 'var(--color-navy)', display: 'block' }}>
+                  Competitor Research Sources ({sources.length})
+                </strong>
+                <span style={{ fontSize: '0.84rem', color: 'var(--color-muted)' }}>
+                  Full source titles, concise summaries, and clickable links are grouped under Organized Research Sources.
+                </span>
+              </div>
+            </div>
+            <a
+              href="#src-competitor"
+              onClick={scrollToSources}
+              className="btn btn--outline btn--sm"
+            >
+              View Sources
+              <ExternalLink size={13} />
+            </a>
+          </div>
+        </div>
       </section>
 
-      {(toArray(result.limitations).length > 0 ||
-        toArray(result.research_queries_used).length > 0) && (
-        <section className="rounded-xl border border-gray-200 bg-white p-5">
-          <SectionHeader
-            title="Research Notes"
-            description="Limitations and queries associated with this analysis."
-          />
-
-          {toArray(result.limitations).length > 0 && (
-            <div className="mb-5">
-              <DetailList title="Limitations" items={result.limitations} />
+      {/* Research Notes (Limitations / Queries) */}
+      {(limitations.length > 0 || queries.length > 0) && (
+        <section className="mo-section">
+          <div className="card">
+            <h4 style={{ marginTop: 0, marginBottom: 12 }}>Research Notes &amp; Limitations</h4>
+            <div className="mo-stack">
+              {limitations.length > 0 && (
+                <DetailList title="Limitations" items={limitations} />
+              )}
+              {queries.length > 0 && (
+                <DetailList title="Research Queries Used" items={queries} />
+              )}
             </div>
-          )}
-
-          {toArray(result.research_queries_used).length > 0 && (
-            <DetailList
-              title="Research queries used"
-              items={result.research_queries_used}
-            />
-          )}
+          </div>
         </section>
       )}
     </div>
-  );
+  )
 }

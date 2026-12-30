@@ -80,12 +80,23 @@ function getSourceDomain(url, fallback) {
   }
 }
 
-function buildOrganizedSources(marketOpportunity, competitorAnalysis) {
+function conciseSnippet(text, maxLen = 150) {
+  if (!text || typeof text !== 'string') return ''
+  const cleaned = text
+    .replace(/[#*_`>|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) return ''
+  return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen).trimEnd()}…` : cleaned
+}
+
+function buildOrganizedSources(marketOpportunity, competitorAnalysis, swotAnalysis) {
   const moSources = marketOpportunity?.sources || []
   const compSources = competitorAnalysis?.sources || []
+  const swotRawSources = swotAnalysis?.sources || []
 
   const metaByUrl = {}
-  ;[...moSources, ...compSources].forEach((src) => {
+  ;[...moSources, ...compSources, ...swotRawSources].forEach((src) => {
     const key = canonicalSourceKey(src?.url)
     if (key && !metaByUrl[key]) {
       metaByUrl[key] = src
@@ -163,11 +174,23 @@ function buildOrganizedSources(marketOpportunity, competitorAnalysis) {
   const compRefs = [
     ...(competitorAnalysis?.competitors || []).flatMap((c) => [
       ...(c.source_urls || []),
+      ...(c.evidence_sources || []),
       c.pricing?.pricing_source_url,
+      c.pricing?.source_url,
     ]),
     ...(competitorAnalysis?.market_gaps || []).flatMap((g) => g.source_urls || []),
   ]
   const competitorSources = collectGroup(compRefs, compSources)
+
+  // 5. SWOT & Risk Analysis Research
+  const swotRefs = [
+    ...(swotAnalysis?.strengths || []).flatMap((item) => item?.evidence_sources || []),
+    ...(swotAnalysis?.weaknesses || []).flatMap((item) => item?.evidence_sources || []),
+    ...(swotAnalysis?.opportunities || []).flatMap((item) => item?.evidence_sources || []),
+    ...(swotAnalysis?.threats || []).flatMap((item) => item?.evidence_sources || []),
+    ...(swotAnalysis?.risks || []).flatMap((risk) => risk?.evidence_sources || []),
+  ]
+  const swotSources = collectGroup(swotRefs, swotRawSources)
 
   return [
     {
@@ -193,6 +216,12 @@ function buildOrganizedSources(marketOpportunity, competitorAnalysis) {
       title: '4. Competitor Research',
       subtitle: 'Sources verifying competitor products, pricing, and market gaps.',
       items: competitorSources,
+    },
+    {
+      id: 'src-swot',
+      title: '5. SWOT & Risk Analysis Research',
+      subtitle: 'External evidence supporting strengths, weaknesses, opportunities, threats, and risk findings.',
+      items: swotSources,
     },
   ]
 }
@@ -584,7 +613,8 @@ export default function ResultsPage() {
 
   const organizedSourceGroups = buildOrganizedSources(
     marketOpportunity,
-    competitorAnalysis
+    competitorAnalysis,
+    swotAnalysis
   )
 
   return (
@@ -812,7 +842,7 @@ export default function ResultsPage() {
 
                 <div className="mo-stack" style={{ gap: 24 }}>
                   {organizedSourceGroups.map((group) => (
-                    <div key={group.id} className="card sources-category-group">
+                    <div key={group.id} id={group.id} className="card sources-category-group">
                       <div className="sources-category-title">
                         <div>
                           <h3 style={{ marginBottom: 2 }}>{group.title}</h3>
@@ -844,8 +874,7 @@ export default function ResultsPage() {
                               <div className="search-result-card__title">{src.title}</div>
                               {src.content && (
                                 <p className="search-result-card__desc">
-                                  {src.content.slice(0, 220)}
-                                  {src.content.length > 220 ? '…' : ''}
+                                  {conciseSnippet(src.content, 150)}
                                 </p>
                               )}
                               <div className="search-result-card__footer">

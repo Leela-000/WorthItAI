@@ -433,9 +433,27 @@ def _status_color(status: str):
     s = status.lower()
     if s == "completed":
         return SUCCESS, SUCCESS_BG
-    if s in ("partial", "insufficient_data"):
+    if s in ("partial", "insufficient_data", "rate_limited"):
         return AMBER, AMBER_BG
+    if s == "unavailable":
+        return MUTED, SURFACE_ALT
     return ERROR, ERROR_BG
+
+
+def _display_module_status(status: str) -> str:
+    labels = {
+        "completed": "Included",
+        "partial": "Included (Partial)",
+        "insufficient_data": "Limited Evidence",
+        "unavailable": "Not Run Yet",
+        "rate_limited": "AI Limit Reached",
+        "error": "Needs Retry",
+    }
+    return labels.get((status or "").strip().lower(), (status or "Not Run").replace("_", " ").title())
+
+
+def _display_report_status(status: str) -> str:
+    return "FULL REPORT" if (status or "").strip().lower() == "completed" else "CONSOLIDATED"
 
 
 def _chart_by_id(report: StructuredValidationReport, chart_id: str) -> Optional[ReportChartSpec]:
@@ -484,7 +502,7 @@ def render_validation_report_pdf(report: StructuredValidationReport) -> bytes:
         [[
             Paragraph(f"<b><font color='#5EEAD4'>INDUSTRY</font></b><br/><font color='#FFFFFF'>{escape(_pdf_text(report.industry))}</font>", styles["td"]),
             Paragraph(f"<b><font color='#5EEAD4'>GENERATED</font></b><br/><font color='#FFFFFF'>{escape(_pdf_text(report.generated_at))}</font>", styles["td"]),
-            Paragraph(f"<b><font color='#5EEAD4'>REPORT STATUS</font></b><br/><font color='#FFFFFF'>{escape(_pdf_text(report.status.upper()))}</font>", styles["td"]),
+            Paragraph(f"<b><font color='#5EEAD4'>COVERAGE</font></b><br/><font color='#FFFFFF'>{escape(_pdf_text(_display_report_status(report.status)))}</font>", styles["td"]),
             Paragraph(f"<b><font color='#5EEAD4'>SOURCES CITED</font></b><br/><font color='#FFFFFF'>{len(report.research_resources)}</font>", styles["td"]),
         ]],
         colWidths=[CONTENT_W * 0.30, CONTENT_W * 0.28, CONTENT_W * 0.22, CONTENT_W * 0.20],
@@ -500,19 +518,25 @@ def render_validation_report_pdf(report: StructuredValidationReport) -> bytes:
     story.append(meta_tbl)
     story.append(Spacer(1, 56 * mm))
 
-    # Module Status Snapshot on bottom white panel of cover page
-    story.append(Paragraph("INCLUDED ANALYSIS MODULES", styles["eyebrow"]))
-    story.append(Spacer(1, 3))
+    # Module Coverage Snapshot on bottom white panel of cover page
+    story.append(Paragraph("ANALYSIS COVERAGE SNAPSHOT", styles["eyebrow"]))
+    story.append(
+        Paragraph(
+            "Reflects actual saved outputs from each agent. Missing or optional modules are flagged transparently with zero fabricated data.",
+            styles["small"],
+        )
+    )
+    story.append(Spacer(1, 2))
     mod_rows = []
     for m in report.module_statuses:
         fg, bg = _status_color(m.status)
-        lbl = m.status.replace("_", " ").title()
+        lbl = _display_module_status(m.status)
         mod_rows.append([
             Paragraph(f"<b>{escape(_pdf_text(m.module))}</b>", styles["td_bold"]),
             Paragraph(f"<b><font color='{fg.hexval()}'>{escape(lbl)}</font></b>", styles["td"]),
             _safe_p(m.note or "", styles["td"]),
         ])
-    mod_tbl = Table(mod_rows, colWidths=[CONTENT_W * 0.33, CONTENT_W * 0.19, CONTENT_W * 0.48])
+    mod_tbl = Table(mod_rows, colWidths=[CONTENT_W * 0.31, CONTENT_W * 0.21, CONTENT_W * 0.48])
     ts = [
         ("GRID", (0, 0), (-1, -1), 0.4, BORDER),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),

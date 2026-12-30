@@ -15,10 +15,25 @@ function statusBadgeStyle(status) {
   if (status === 'completed') {
     return { background: 'var(--color-success-bg)', color: 'var(--color-success)' }
   }
-  if (status === 'partial' || status === 'insufficient_data') {
+  if (status === 'partial' || status === 'insufficient_data' || status === 'rate_limited') {
     return { background: 'var(--color-amber-light)', color: 'var(--color-amber)' }
   }
+  if (status === 'unavailable') {
+    return { background: 'var(--color-surface-alt)', color: 'var(--color-muted)' }
+  }
   return { background: 'var(--color-error-bg)', color: 'var(--color-error)' }
+}
+
+function formatModuleStatus(status) {
+  const labels = {
+    completed: 'Included',
+    partial: 'Included (Partial)',
+    insufficient_data: 'Limited Evidence',
+    unavailable: 'Not Run Yet',
+    rate_limited: 'AI Limit Reached',
+    error: 'Needs Retry',
+  }
+  return labels[(status || '').toLowerCase()] || (status || 'Not Run').replace('_', ' ')
 }
 
 export default function ValidationReportSection({
@@ -138,7 +153,7 @@ export default function ValidationReportSection({
                 <CheckCircle2 size={18} color="var(--color-success)" />
                 <strong>{report.report_title}</strong>
                 <span className="mo-status-chip" style={statusBadgeStyle(report.status)}>
-                  {report.status === 'completed' ? 'Complete Report' : 'Partial Report (Missing Modules Noted)'}
+                  {report.status === 'completed' ? 'Full Report' : 'Consolidated Report'}
                 </span>
               </div>
               <span style={{ fontSize: '0.8rem', color: 'var(--color-muted)' }}>
@@ -163,7 +178,7 @@ export default function ValidationReportSection({
                     {mod.module}
                   </span>
                   <span className="mo-status-chip" style={statusBadgeStyle(mod.status)}>
-                    {mod.status.replace('_', ' ')}
+                    {formatModuleStatus(mod.status)}
                   </span>
                 </div>
               ))}

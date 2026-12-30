@@ -87,6 +87,8 @@ function sanitizeDisplayError(message) {
     return RATE_LIMIT_FRIENDLY_MSG
   }
   return message
+}
+
 function firstText(...values) {
   for (const value of values) {
     if (typeof value === 'string' && value.trim()) return value.trim()
@@ -291,34 +293,6 @@ function RiskCard({ risk }) {
         </p>
       </div>
       <EvidenceLinks sources={risk.evidence_sources} />
-    </article>
-  )
-}
-
-function SourceCard({ source }) {
-  const url = sourceUrl(source)
-  const label = sourceLabel(source)
-  if (!label && !url) return null
-
-  const meta = [source?.source, source?.published_date].filter(
-    value => typeof value === 'string' && value.trim()
-  )
-
-  return (
-    <article className="card" style={{ padding: 16 }}>
-      <h4 style={{ marginBottom: 6 }}>{label || url}</h4>
-      {meta.length > 0 && (
-        <p style={{ marginBottom: 8, color: 'var(--color-text-light)' }}>{meta.join(' · ')}</p>
-      )}
-      {typeof source?.content === 'string' && source.content.trim() && (
-        <p style={{ marginBottom: url ? 12 : 0 }}>{source.content.trim()}</p>
-      )}
-      {url && (
-        <a href={url} target="_blank" rel="noopener noreferrer" className="mo-source-pill">
-          {url}
-          <ExternalLink size={11} />
-        </a>
-      )}
     </article>
   )
 }
@@ -549,24 +523,48 @@ export default function SwotRiskSection({
       </section>
 
       <section className="mo-section" id="swot-sources">
-        <div className="mo-section-header">
-          <div className="mo-section-eyebrow">
-            <BookOpen size={14} />
-            Research Sources
+        <div className="card" style={{ padding: 20 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <BookOpen size={18} color="var(--color-teal)" />
+              <div>
+                <strong style={{ color: 'var(--color-navy)', display: 'block' }}>
+                  SWOT &amp; Risk Research Sources ({sources.length})
+                </strong>
+                <span style={{ fontSize: '0.84rem', color: 'var(--color-muted)' }}>
+                  {sources.length === 0
+                    ? 'No SWOT research sources were recorded for this analysis.'
+                    : 'View concise source summaries and clickable links under Organized Research Sources.'}
+                </span>
+              </div>
+            </div>
+            {sources.length > 0 && (
+              <a
+                href="#src-swot"
+                onClick={e => {
+                  const target =
+                    document.getElementById('src-swot') || document.getElementById('mo-sources')
+                  if (target) {
+                    e.preventDefault()
+                    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  }
+                }}
+                className="btn btn--outline btn--sm"
+              >
+                View Sources
+                <ExternalLink size={13} />
+              </a>
+            )}
           </div>
-          <h2>Sources Used for SWOT and Risk Analysis</h2>
         </div>
-        {sources.length === 0 ? (
-          <div className="data-unavailable-notice">
-            No SWOT research sources were returned for this analysis.
-          </div>
-        ) : (
-          <div className="mo-stack">
-            {sources.map((source, index) => (
-              <SourceCard key={`${sourceUrl(source) || sourceLabel(source)}-${index}`} source={source} />
-            ))}
-          </div>
-        )}
       </section>
 
       <section className="mo-section" id="swot-limitations">

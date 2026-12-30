@@ -169,10 +169,20 @@ function partialExplanation(limitations, effectiveStatus) {
   return 'Only grounded findings are shown. Empty categories were not filled in.'
 }
 
+function ActionButton({ onClick, disabled, label }) {
+  if (!onClick) return null
+  return (
+    <button type="button" className="btn btn--primary" onClick={onClick} disabled={disabled}>
+      <RefreshCw size={15} />
+      {label}
+    </button>
+  )
+}
+
 function RetryButton({ onRetry, disabled, label }) {
   if (!onRetry) return null
   return (
-    <button type="button" className="btn btn--primary" onClick={onClick} disabled={disabled}>
+    <button type="button" className="btn btn--primary" onClick={onRetry} disabled={disabled}>
       <RefreshCw size={15} />
       {label}
     </button>
@@ -334,6 +344,7 @@ export default function SwotRiskSection({
   }
 
   if ((status === 'error' || errorMessage) && !swotRiskAnalysis) {
+    const cleanMessage = sanitizeDisplayError(errorMessage)
     return (
       <section className="mo-container" id="swot-analysis" style={{ marginTop: 40, marginBottom: 40 }}>
         <div className="card mo-state-card mo-state-card--error">
@@ -398,9 +409,10 @@ export default function SwotRiskSection({
           <AlertCircle size={18} style={{ flexShrink: 0, marginTop: 2 }} />
           <div>
             <strong>SWOT retry did not replace the current results</strong>
-            <p style={{ margin: '6px 0 0' }}>{errorMessage}</p>
+             <p style={{ margin: '6px 0 0' }}>{sanitizeDisplayError(errorMessage)}</p>
           </div>
         </div>
+      
       )}
 
       {(effectiveStatus === 'insufficient_data' || effectiveStatus === 'partial') && (

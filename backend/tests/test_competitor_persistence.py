@@ -487,3 +487,61 @@ def test_submit_idea_saves_idea_and_analysis_records(
     )
 
     db.close()
+    # ============================================================
+# TEST: ERROR PAYLOAD MUST NOT BE SAVED
+# ============================================================
+
+def test_error_payload_does_not_overwrite_previous_analysis(
+    test_environment,
+    monkeypatch,
+):
+    client, session_factory = test_environment
+
+    idea_id = create_test_idea(session_factory)
+
+    previous_result = {
+        "status": "completed",
+        "competitors": ["Previously Verified Competitor"],
+    }
+
+    db = session_factory()
+    db.add(
+        CompetitorAnalysis(
+            idea_id=idea_id,
+            status="completed",
+            result_json=json.dumps(previous_result),
+        )
+    )
+    db.commit()
+    db.close()
+
+    error_result = {
+        "status": "error",
+        "error": "Competitor research failed",
+        "competitors": [],
+    }
+
+    monkeypatch.setattr(
+        idea_routes,
+        "analyze_competitors",
+        lambda **kwargs: error_result,
+    )
+
+    response = client.post(
+        f"/api/ideas/{idea_id}/competitor-analysis"
+    )
+
+    assert response.status_code == 502
+
+    db = session_factory()
+
+    records = (
+        db.query(CompetitorAnalysis)
+        .filter(CompetitorAnalysis.idea_id == idea_id)
+        .all()
+    )
+
+    assert len(records) == 1
+    assert json.loads(records[0].result_json) == previous_result
+
+    db.close()

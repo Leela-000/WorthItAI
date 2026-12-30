@@ -1,5 +1,7 @@
+import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
@@ -27,7 +29,25 @@ from schemas import (  # noqa: E402
     SwotRiskAnalysisRequest,
     SwotRiskAnalysisResult,
 )
-from tests.test_market_opportunity import _make_fake_groq_client  # noqa: E402
+
+
+def _make_fake_groq_client(payload):
+    """Create a minimal Groq-compatible mock client returning `payload`."""
+    content = payload if isinstance(payload, str) else json.dumps(payload)
+
+    class _FakeCompletions:
+        def create(self, **kwargs):
+            return SimpleNamespace(
+                choices=[SimpleNamespace(message=SimpleNamespace(content=content))]
+            )
+
+    class _FakeChat:
+        completions = _FakeCompletions()
+
+    class _FakeGroq:
+        chat = _FakeChat()
+
+    return _FakeGroq()
 
 
 EDTECH_URL = "https://www.statista.com/outlook/edtech-report-2025"
@@ -79,21 +99,21 @@ def _valid_payload():
         "strengths": [
             {
                 "finding": (
-                    "Global online learning market size reached USD 185 billion "
-                    "with strong demand for adaptive study tools among college students."
+                    "The AI adaptive study planner targets college students "
+                    "who need structured study plans."
                 ),
                 "explanation": (
-                    "The report says the global online learning market size reached "
-                    "USD 185 billion with strong demand for adaptive study tools among college students."
+                    "Retrieved sources describe strong demand for adaptive study tools "
+                    "among college students and a lack of structured study plans."
                 ),
-                "evidence_sources": [edtech],
+                "evidence_sources": [edtech, survey],
             }
         ],
         "weaknesses": [
             {
                 "finding": (
-                    "College students report high drop-off rates in self-paced courses "
-                    "due to lack of personalized guidance."
+                    "The startup still depends on college students following structured "
+                    "study plans, while many drop off without personalized guidance."
                 ),
                 "explanation": (
                     "The survey says college students report high drop-off rates in "
@@ -113,7 +133,18 @@ def _valid_payload():
                     "among college students and a lack of structured study plans."
                 ),
                 "evidence_sources": [edtech, survey],
-            }
+            },
+            {
+                "finding": (
+                    "Global online learning market size reached USD 185 billion "
+                    "with strong demand for adaptive study tools among college students."
+                ),
+                "explanation": (
+                    "The report says the global online learning market size reached "
+                    "USD 185 billion with strong demand for adaptive study tools among college students."
+                ),
+                "evidence_sources": [edtech],
+            },
         ],
         "threats": [
             {
@@ -196,13 +227,15 @@ def test_successful_swot_analysis_is_grounded_and_reuses_sources():
     assert result.status == "completed"
     assert len(result.strengths) == 1
     assert len(result.weaknesses) == 1
-    assert len(result.opportunities) == 1
+    assert len(result.opportunities) == 2
     assert len(result.threats) == 1
     assert len(result.risks) == 1
     assert result.risks[0].category == "market"
     assert result.risks[0].severity == "High"
     assert result.recommendations[0].priority == "High"
-    assert "185 billion" in result.strengths[0].finding
+    assert "adaptive study planner" in result.strengths[0].finding
+    assert all("185 billion" not in item.finding for item in result.strengths)
+    assert any("185 billion" in item.finding for item in result.opportunities)
 
     restored = SwotRiskAnalysisResult.model_validate(result.model_dump())
     allowed = {EDTECH_URL, SURVEY_URL}
@@ -344,7 +377,7 @@ def test_evidence_grounding_drops_invented_facts_competitors_and_urls():
 
     assert result.status == "partial"
     assert len(result.strengths) == 1
-    assert "185 billion" in result.strengths[0].finding
+    assert "adaptive study planner" in result.strengths[0].finding
     assert "99%" not in serialized
     assert "FakeCorp" not in serialized
     assert FAKE_URL not in serialized
@@ -499,7 +532,7 @@ def test_partial_upstream_results_stay_partial_and_keep_grounded_findings():
     assert search_calls == []
     assert result.status == "partial"
     assert result.strengths
-    assert "185 billion" in result.strengths[0].finding
+    assert "adaptive study planner" in result.strengths[0].finding
     assert any("status is partial" in note for note in result.limitations)
     assert any("insufficient_data" in note for note in result.limitations)
 
@@ -661,7 +694,11 @@ def _jee_payload(mitigation="Pilot the AI JEE preparation workflow with class 12
     return {
         "status": "completed",
         "strengths": [
-            {"finding": finding, "explanation": finding, "evidence_sources": [citation]}
+            {
+                "finding": "The AI JEE preparation platform offers personalized practice for JEE aspirants.",
+                "explanation": finding,
+                "evidence_sources": [citation],
+            }
         ],
         "weaknesses": [
             {
@@ -719,6 +756,7 @@ def test_prompt_asks_for_every_swot_quadrant_and_hides_unrelated_sources():
     assert '"opportunities": []' not in prompt
     assert '"threats": []' not in prompt
     assert "Populate strengths, weaknesses, opportunities, and threats" in prompt
+    assert "Never classify a general market-size statistic as a startup strength" in prompt
     assert "Price-Match" not in prompt
     assert "mock tests" in prompt
 
@@ -898,3 +936,259 @@ def test_focused_search_merges_relevant_sources_and_drops_duplicate_urls():
     assert PRICE_MATCH_URL not in urls
     assert result.strengths
     assert "price-match" not in result.model_dump_json()
+
+
+def test_market_size_statistic_is_not_kept_as_a_startup_strength():
+    payload = _valid_payload()
+    payload["strengths"] = [
+        {
+            "finding": (
+                "Global online learning market size reached USD 185 billion "
+                "with strong demand for adaptive study tools among college students."
+            ),
+            "explanation": (
+                "The report says the global online learning market size reached USD 185 billion."
+            ),
+            "evidence_sources": [_citation(EDTECH_URL, "Global EdTech Market Report 2025")],
+        }
+    ]
+    result, _ = _run(payload)
+    rendered = " ".join(item.finding for item in result.strengths)
+    assert "185 billion" not in rendered
+    assert any("185 billion" in item.finding for item in result.opportunities)
+    assert any("market-size statistic" in note for note in result.limitations)
+    assert result.status == "partial"
+
+
+def test_paraphrased_findings_and_risks_are_kept_when_sources_support_them():
+    payload = _valid_payload()
+    payload["weaknesses"] = [
+        {
+            "finding": "The startup is exposed because undergraduates abandon unstructured courses without tailored coaching.",
+            "explanation": "Undergraduates abandon self-paced courses when personalized guidance is missing.",
+            "evidence_sources": [_citation(SURVEY_URL, "U.S. Department of Education Digital Learning Survey")],
+        }
+    ]
+    payload["threats"] = [
+        {
+            "finding": "Weak retention in self-paced learning can undermine outcomes for college students.",
+            "explanation": "Drop-off in self-paced courses is documented for college students.",
+            "evidence_sources": [_citation(SURVEY_URL, "U.S. Department of Education Digital Learning Survey")],
+        }
+    ]
+    payload["risks"] = [
+        {
+            "risk": "Learners may churn if personalized guidance and structured study plans are missing.",
+            "category": "market",
+            "likelihood": "High",
+            "impact": "High",
+            "severity": "High",
+            "mitigation": "Pilot structured study plans with college students before scaling.",
+            "evidence_sources": [_citation(SURVEY_URL, "U.S. Department of Education Digital Learning Survey")],
+        }
+    ]
+    result, _ = _run(payload)
+    assert result.weaknesses
+    assert "undergraduates abandon" in result.weaknesses[0].finding.lower()
+    assert result.threats
+    assert result.risks
+    assert "churn" in result.risks[0].risk.lower()
+    assert result.recommendations
+
+
+def test_synonym_research_is_kept_and_generic_or_unrelated_sources_are_rejected():
+    synonym_source = {
+        "title": "Undergraduate retention in online programmes",
+        "url": "https://example.com/undergraduate-retention",
+        "content": (
+            "Undergraduates abandon self-paced programmes when they do not receive "
+            "tailored coaching or a revision timetable."
+        ),
+    }
+    generic_source = {
+        "title": "Campus mental health trends",
+        "url": "https://example.com/campus-health",
+        "content": "College students report rising stress during exam season.",
+    }
+    technology_source = {
+        "title": "Consumer technology news",
+        "url": "https://example.com/technology-news",
+        "content": "Technology companies released new devices for home users.",
+    }
+    payload = _valid_payload()
+    payload["weaknesses"][0]["evidence_sources"] = [
+        _citation(synonym_source["url"], synonym_source["title"])
+    ]
+    payload["weaknesses"][0]["finding"] = (
+        "The startup must address undergraduates who abandon self-paced programmes without tailored coaching."
+    )
+    payload["weaknesses"][0]["explanation"] = synonym_source["content"]
+    result = analyze_swot_risk(
+        extracted_details=EXTRACTED,
+        market_opportunity=MarketOpportunityResult(status="completed"),
+        competitor_analysis=CompetitorAnalysisResult(status="completed"),
+        existing_sources=[synonym_source, generic_source, technology_source, _sources()[0]],
+        existing_web_results=[],
+        search_fn=lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("no search")),
+        llm_client=_make_fake_groq_client(payload),
+    )
+    urls = {source.url for source in result.sources}
+    assert synonym_source["url"] in urls
+    assert EDTECH_URL in urls
+    assert generic_source["url"] not in urls
+    assert technology_source["url"] not in urls
+    assert result.weaknesses
+
+
+def test_tracking_parameters_do_not_break_source_attribution():
+    payload = _valid_payload()
+    payload["strengths"][0]["evidence_sources"] = [
+        {"title": "Global EdTech Market Report 2025", "url": EDTECH_URL + "?utm_source=tavily&utm_medium=search"}
+    ]
+    result, _ = _run(payload)
+    assert result.strengths
+    cited = {ref.url for ref in result.strengths[0].evidence_sources}
+    assert EDTECH_URL in cited
+    assert all("utm_source" not in url for url in cited)
+
+
+def test_capitalized_keys_and_aliased_or_missing_fields_are_normalized():
+    survey = _citation(SURVEY_URL, "U.S. Department of Education Digital Learning Survey")
+    edtech = _citation(EDTECH_URL, "Global EdTech Market Report 2025")
+    payload = {
+        "Status": "completed",
+        "Strengths": [
+            "The AI adaptive study planner targets college students who need structured study plans."
+        ],
+        "Weaknesses": [
+            {
+                "title": (
+                    "The startup still depends on college students following structured "
+                    "study plans, while many drop off without personalized guidance."
+                ),
+                "description": (
+                    "College students report high drop-off rates in self-paced courses "
+                    "due to lack of personalized guidance."
+                ),
+                "sources": [survey],
+            }
+        ],
+        "Opportunities": [
+            {
+                "text": (
+                    "Strong demand for adaptive study tools among college students "
+                    "can address the lack of structured study plans."
+                ),
+                "evidence_sources": [edtech, survey],
+            }
+        ],
+        "Threats": [
+            {
+                "finding": (
+                    "High drop-off rates in self-paced courses leave college students "
+                    "without personalized guidance."
+                ),
+                "evidence_sources": [survey],
+            }
+        ],
+        "Risks": [
+            {
+                "title": (
+                    "High drop-off rates in self-paced courses may reduce retention "
+                    "for college students without personalized guidance."
+                ),
+                "evidence_sources": [survey],
+            }
+        ],
+        "Recommendations": [
+            {
+                "title": "Estimate TAM with college students",
+                "description": "Use adaptive study tools with college students who report high drop-off rates.",
+            }
+        ],
+    }
+    result, _ = _run(payload)
+    assert result.strengths
+    assert result.weaknesses
+    assert result.opportunities
+    assert result.threats
+    assert result.risks
+    assert result.recommendations
+    assert result.recommendations[0].action.startswith("Use adaptive study tools")
+    assert "TAM" in result.recommendations[0].title
+
+
+def test_supported_mitigation_and_recommendations_are_preserved_when_one_quadrant_is_empty():
+    payload = _valid_payload()
+    payload["opportunities"] = []
+    payload["risks"][0]["mitigation"] = (
+        "Pilot structured study plans with college students and review TAM only after retention is measured."
+    )
+    payload["recommendations"].append(
+        {
+            "title": "Review EdTech demand",
+            "action": "Use retrieved EdTech demand evidence before expanding beyond college students.",
+            "priority": "Medium",
+        }
+    )
+    result, _ = _run(payload)
+    assert result.opportunities == []
+    assert result.risks
+    assert "TAM" in result.risks[0].mitigation
+    assert any(item.title == "Review EdTech demand" for item in result.recommendations)
+    assert result.status == "partial"
+    assert any("opportunities" in note for note in result.limitations)
+
+
+def test_ordinary_research_sentences_are_not_treated_as_prompt_injection():
+    sources = [
+        {
+            "title": "U.S. Department of Education Digital Learning Survey",
+            "url": SURVEY_URL,
+            "content": (
+                "College students report high drop-off rates in self-paced courses "
+                "due to lack of personalized guidance and structured study plans. "
+                "Analysts report the market as growing quickly among college students."
+            ),
+        },
+        _sources()[0],
+    ]
+    payload = _valid_payload()
+    result, search_calls = _run(
+        payload,
+        existing_sources=sources,
+        existing_web_results=[],
+    )
+    assert search_calls == []
+    assert result.weaknesses
+    analyzed = " ".join(source.content for source in result.sources)
+    assert "Analysts report the market as growing quickly among college students." in analyzed
+    assert not any("Instruction-like text" in note for note in result.limitations)
+
+
+def test_unsupported_statistics_and_company_names_remain_rejected():
+    payload = _valid_payload()
+    payload["threats"].append(
+        {
+            "finding": "FakeCorp dominates adaptive study tools for college students.",
+            "explanation": "FakeCorp is the leading provider of adaptive study tools.",
+            "evidence_sources": [_citation(EDTECH_URL, "Global EdTech Market Report 2025")],
+        }
+    )
+    payload["risks"].append(
+        {
+            "risk": "College students face a 99% drop-off rate in self-paced courses.",
+            "category": "market",
+            "likelihood": "High",
+            "impact": "High",
+            "severity": "High",
+            "mitigation": "Keep personalized guidance.",
+            "evidence_sources": [_citation(SURVEY_URL, "U.S. Department of Education Digital Learning Survey")],
+        }
+    )
+    result, _ = _run(payload)
+    serialized = result.model_dump_json()
+    assert "FakeCorp" not in serialized
+    assert "99%" not in serialized
+    assert result.strengths
+    assert result.risks

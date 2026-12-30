@@ -292,7 +292,29 @@ export async function generateGTMStrategy({
   );
 }
 
-// 6. SWOT and Risk Analysis
+const SWOT_RATE_LIMIT_MESSAGE =
+  "SWOT and Risk Analysis is temporarily unavailable because the AI service has reached its usage limit. Please try again later.";
+
+function sanitizeClientSwotError(message) {
+  if (!message || typeof message !== "string") {
+    return "SWOT and Risk Analysis could not be generated right now. Please try again later.";
+  }
+  const lower = message.toLowerCase();
+  if (
+    lower.includes("429") ||
+    lower.includes("rate limit") ||
+    lower.includes("rate_limit") ||
+    lower.includes("tokens per day") ||
+    lower.includes("tokens per minute") ||
+    lower.includes("too many requests") ||
+    lower.includes("quota") ||
+    lower.includes("org_")
+  ) {
+    return SWOT_RATE_LIMIT_MESSAGE;
+  }
+  return message;
+}
+
 export async function runSwotRiskAnalysis({
   ideaId = null,
   extractedDetails,
@@ -300,16 +322,67 @@ export async function runSwotRiskAnalysis({
   competitorAnalysis = null,
   existingSources = null,
   existingWebResults = null,
+  forceRefresh = false,
 }) {
   if (!extractedDetails || typeof extractedDetails !== "object") {
     throw new ApiError(
-      "Startup idea details are required for SWOT and risk analysis.",
+      "Startup idea details are required for SWOT and Risk Analysis.",
       { type: "validation" }
     );
   }
 
+  try {
+    return await requestJson(
+      "/api/ideas/swot-risk-analysis",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          idea_id: ideaId,
+          extracted_details: extractedDetails,
+          market_opportunity: marketOpportunity,
+          competitor_analysis: competitorAnalysis,
+          existing_sources: existingSources,
+          existing_web_results: existingWebResults,
+          force_refresh: forceRefresh,
+        }),
+      },
+      "SWOT and Risk Analysis failed."
+    );
+  } catch (err) {
+    if (err?.status === 429) {
+      throw new ApiError(SWOT_RATE_LIMIT_MESSAGE, {
+        type: "rate_limit",
+        status: 429,
+      });
+    }
+    throw new ApiError(sanitizeClientSwotError(err?.message), {
+      type: err?.type || "http",
+      status: err?.status || null,
+    });
+  }
+}
+
+export async function generateValidationReport({
+  ideaId = null,
+  extractedDetails = null,
+  marketOpportunity = null,
+  marketOpportunityStatus = null,
+  marketOpportunityError = null,
+  competitorAnalysis = null,
+  competitorAnalysisStatus = null,
+  competitorAnalysisError = null,
+  swotRiskAnalysis = null,
+  swotRiskAnalysisStatus = null,
+  swotRiskAnalysisError = null,
+  mvpRecommendation = null,
+  gtmStrategy = null,
+  webSearchResults = null,
+}) {
   return requestJson(
-    "/api/ideas/swot-risk-analysis",
+    "/api/reports/generate",
     {
       method: "POST",
       headers: {
@@ -319,11 +392,64 @@ export async function runSwotRiskAnalysis({
         idea_id: ideaId,
         extracted_details: extractedDetails,
         market_opportunity: marketOpportunity,
+        market_opportunity_status: marketOpportunityStatus,
+        market_opportunity_error: marketOpportunityError,
         competitor_analysis: competitorAnalysis,
-        existing_sources: existingSources,
-        existing_web_results: existingWebResults,
+        competitor_analysis_status: competitorAnalysisStatus,
+        competitor_analysis_error: competitorAnalysisError,
+        swot_risk_analysis: swotRiskAnalysis,
+        swot_risk_analysis_status: swotRiskAnalysisStatus,
+        swot_risk_analysis_error: swotRiskAnalysisError,
+        mvp_recommendation: mvpRecommendation,
+        gtm_strategy: gtmStrategy,
+        web_search_results: webSearchResults,
       }),
     },
-    "SWOT and risk analysis failed."
+    "Startup validation report generation failed."
   );
+}
+
+export function getReportPdfUrl(pdfDownloadPath) {
+  if (!pdfDownloadPath) return "";
+  if (/^https?:\/\//i.test(pdfDownloadPath)) return pdfDownloadPath;
+  const normalized = pdfDownloadPath.startsWith("/")
+    ? pdfDownloadPath
+    : `/${pdfDownloadPath}`;
+  return `${API_BASE_URL}${normalized}`;
+}
+
+export async function downloadValidationReportPdf(pdfDownloadPath, fallbackFilename = "WorthItAI_Validation_Report.pdf") {
+  const url = getReportPdfUrl(pdfDownloadPath);
+  if (!url) {
+    throw new ApiError("PDF download link is unavailable.", { type: "validation" });
+  }
+  let response;
+  try {
+    response = await fetch(url);
+  } catch {
+    throw new ApiError(
+      "Unable to reach the backend to download the PDF. Please try again.",
+      { type: "network" }
+    );
+  }
+  if (!response.ok) {
+    throw new ApiError(
+      `PDF download failed (HTTP ${response.status}). Please regenerate the report and try again.`,
+      { type: "http", status: response.status }
+    );
+  }
+  const blob = await response.blob();
+  const disposition = response.headers.get("content-disposition") || "";
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match ? match[1] : fallbackFilename;
+
+  const objectUrl = window.URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.URL.revokeObjectURL(objectUrl);
+  return filename;
 }

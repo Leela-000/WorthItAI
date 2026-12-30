@@ -12,6 +12,9 @@ import {
   ThumbsUp,
 } from 'lucide-react'
 
+const RATE_LIMIT_FRIENDLY_MSG =
+  'SWOT and Risk Analysis is temporarily unavailable because the AI service has reached its usage limit. Please try again later.'
+
 const QUADRANTS = [
   {
     key: 'strengths',
@@ -65,6 +68,25 @@ function asList(value) {
   return Array.isArray(value) ? value : []
 }
 
+function sanitizeDisplayError(message) {
+  if (!message || typeof message !== 'string') {
+    return 'SWOT and Risk Analysis could not be generated right now. Please try again later.'
+  }
+  const lower = message.toLowerCase()
+  if (
+    lower.includes('429') ||
+    lower.includes('rate limit') ||
+    lower.includes('rate_limit') ||
+    lower.includes('tokens per day') ||
+    lower.includes('tokens per minute') ||
+    lower.includes('too many requests') ||
+    lower.includes('quota') ||
+    lower.includes('org_') ||
+    lower.includes('service tier')
+  ) {
+    return RATE_LIMIT_FRIENDLY_MSG
+  }
+  return message
 function firstText(...values) {
   for (const value of values) {
     if (typeof value === 'string' && value.trim()) return value.trim()
@@ -150,7 +172,7 @@ function partialExplanation(limitations, effectiveStatus) {
 function RetryButton({ onRetry, disabled, label }) {
   if (!onRetry) return null
   return (
-    <button type="button" className="btn btn--primary" onClick={onRetry} disabled={disabled}>
+    <button type="button" className="btn btn--primary" onClick={onClick} disabled={disabled}>
       <RefreshCw size={15} />
       {label}
     </button>
@@ -224,7 +246,6 @@ function RiskCard({ risk }) {
   const title = firstText(risk?.risk, risk?.title, risk?.text)
   const explanation = firstText(risk?.explanation, risk?.description)
   if (!title) return null
-
   const tone = severityTone(risk.severity)
   const category = categoryLabel(risk.category)
   const mitigation = firstText(risk?.mitigation)
@@ -297,15 +318,16 @@ export default function SwotRiskSection({
   status,
   errorMessage,
   isLoading,
+  onRun,
   onRetry,
 }) {
   if (isLoading && !swotRiskAnalysis) {
     return (
-      <section className="mo-container" id="swot-analysis">
+      <section className="mo-container" id="swot-analysis" style={{ marginTop: 40, marginBottom: 40 }}>
         <div className="card mo-state-card">
           <div className="loading-spinner" />
           <h3>Analysing SWOT and risks</h3>
-          <p>Reviewing the existing research and preparing grounded findings.</p>
+          <p>Reviewing deduplicated research sources and preparing grounded findings.</p>
         </div>
       </section>
     )
@@ -313,12 +335,16 @@ export default function SwotRiskSection({
 
   if ((status === 'error' || errorMessage) && !swotRiskAnalysis) {
     return (
-      <section className="mo-container" id="swot-analysis">
+      <section className="mo-container" id="swot-analysis" style={{ marginTop: 40, marginBottom: 40 }}>
         <div className="card mo-state-card mo-state-card--error">
           <AlertCircle size={32} color="var(--color-error)" />
           <h3>SWOT and Risk Analysis Unavailable</h3>
-          <p>{errorMessage || 'SWOT and risk analysis failed.'}</p>
-          <RetryButton onRetry={onRetry} disabled={isLoading} label="Retry SWOT and Risk Analysis" />
+          <p style={{ maxWidth: 600 }}>{cleanMessage}</p>
+          <ActionButton
+            onClick={onRetry || onRun}
+            disabled={isLoading}
+            label="Try Again"
+          />
         </div>
       </section>
     )
@@ -326,12 +352,18 @@ export default function SwotRiskSection({
 
   if (!swotRiskAnalysis) {
     return (
-      <section className="mo-container" id="swot-analysis">
+      <section className="mo-container" id="swot-analysis" style={{ marginTop: 40, marginBottom: 40 }}>
         <div className="card mo-state-card">
           <LayoutGrid size={32} color="var(--color-teal)" />
           <h3>SWOT and Risk Analysis</h3>
-          <p>No SWOT or risk analysis is available for this idea yet. No findings have been added.</p>
-          <RetryButton onRetry={onRetry} disabled={isLoading} label="Run SWOT and Risk Analysis" />
+          <p style={{ maxWidth: 560 }}>
+            Generate an evidence-grounded Strengths, Weaknesses, Opportunities, Threats, and Risk analysis reusing your completed market and competitor research.
+          </p>
+          <ActionButton
+            onClick={onRun || onRetry}
+            disabled={isLoading}
+            label="Generate SWOT and Risk Analysis"
+          />
         </div>
       </section>
     )
@@ -397,11 +429,7 @@ export default function SwotRiskSection({
             </div>
             <h2>Strengths, Weaknesses, Opportunities and Threats</h2>
           </div>
-          <RetryButton
-            onRetry={onRetry}
-            disabled={isLoading}
-            label={isLoading ? 'Retrying SWOT Analysis' : 'Retry SWOT Analysis'}
-          />
+          <ActionButton onClick={onRetry || onRun} disabled={isLoading} label="Refresh SWOT Analysis" />
         </div>
 
         <div className="swot-grid">
@@ -447,9 +475,7 @@ export default function SwotRiskSection({
           <h2>Risks and Mitigations</h2>
         </div>
         {visibleRisks.length === 0 ? (
-          <div className="data-unavailable-notice">
-            No grounded risks were returned. No risks were added.
-          </div>
+          <div className="data-unavailable-notice">No grounded risks were returned. No risks were added.</div>
         ) : (
           <div className="results-two-col">
             {visibleRisks.map((risk, index) => (
@@ -532,26 +558,20 @@ export default function SwotRiskSection({
       </section>
 
       <section className="mo-section" id="swot-limitations">
-        <div className="mo-section-header">
-          <div className="mo-section-eyebrow">
-            <AlertTriangle size={14} />
-            Limitations
-          </div>
-          <h2>Limitations and Missing Evidence</h2>
-        </div>
-        {limitations.length === 0 ? (
-          <div className="data-unavailable-notice">
-            No limitations or missing evidence were reported for this analysis.
-          </div>
-        ) : (
-          <div className="card">
+        <div className="card">
+          <h4 style={{ marginTop: 0, marginBottom: 8 }}>Limitations and Evidence Notes</h4>
+          {limitations.length === 0 ? (
+            <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--color-muted)' }}>
+              No limitations or missing-evidence notes were recorded for this analysis.
+            </p>
+          ) : (
             <ul className="mo-banner__list" style={{ margin: 0 }}>
               {limitations.map((item, index) => (
                 <li key={index}>{item}</li>
               ))}
             </ul>
-          </div>
-        )}
+          )}
+        </div>
       </section>
     </div>
   )

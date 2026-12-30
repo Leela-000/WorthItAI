@@ -146,6 +146,52 @@ def _collect_gtm_sources(
     return deduped[:8], limitations, used_tavily
 
 
+def _clip(value: Any, max_chars: int = 160) -> str:
+    if not value:
+        return ""
+    text = re.sub(r"\s+", " ", str(value)).strip()
+    return text if len(text) <= max_chars else text[: max_chars - 3].rstrip() + "..."
+
+
+def _compact_swot(swot_analysis: Any) -> Optional[Dict[str, Any]]:
+    """Keep only short SWOT bullets and risk titles — NEVER include raw sources."""
+    if not isinstance(swot_analysis, dict) or not swot_analysis:
+        return None
+    raw = (
+        swot_analysis.get("swot_risk_analysis")
+        if isinstance(swot_analysis.get("swot_risk_analysis"), dict)
+        else swot_analysis
+    )
+
+    def _findings(key: str) -> List[str]:
+        out: List[str] = []
+        for item in (raw.get(key) or [])[:3]:
+            if isinstance(item, dict) and item.get("finding"):
+                out.append(_clip(item["finding"], 100))
+            elif isinstance(item, str) and item.strip():
+                out.append(_clip(item, 100))
+        return out
+
+    risks = [
+        {
+            "risk": _clip(r.get("risk"), 100),
+            "severity": r.get("severity"),
+        }
+        for r in (raw.get("risks") or [])[:3]
+        if isinstance(r, dict) and r.get("risk")
+    ]
+
+    summary = {
+        "strengths": _findings("strengths"),
+        "weaknesses": _findings("weaknesses"),
+        "opportunities": _findings("opportunities"),
+        "threats": _findings("threats"),
+        "risks": risks,
+    }
+    return summary if any(summary.values()) else None
+
+
+
 def _summarize_context(
     idea: Dict[str, Any],
     market_overview: Any = None,
@@ -169,18 +215,28 @@ def _summarize_context(
         else mo.get("recommended_target_segment")
     )
 
+    compact_idea = {
+        "startup_name": _clip(idea.get("startup_name"), 80),
+        "industry": _clip(idea.get("industry"), 60),
+        "problem": _clip(idea.get("problem"), 180),
+        "solution": _clip(idea.get("solution"), 180),
+        "target_audience": _clip(idea.get("target_audience"), 140),
+        "summary": _clip(idea.get("summary"), 180),
+    }
+
     compact_segments = [
         {
-            "segment_name": s.get("segment_name"),
+            "segment_name": _clip(s.get("segment_name"), 70),
             "type": s.get("business_model_type"),
-            "needs": (s.get("needs") or [])[:3],
-            "pain_points": (s.get("pain_points") or [])[:3],
-            "buying_motivations": (s.get("buying_motivations") or [])[:2],
-            "willingness_to_pay": (s.get("willingness_to_pay") or {}).get("assessment")
+            "needs": [_clip(n, 70) for n in (s.get("needs") or [])[:2]],
+            "pain_points": [_clip(p, 70) for p in (s.get("pain_points") or [])[:2]],
+            "willingness_to_pay": _clip(
+                (s.get("willingness_to_pay") or {}).get("assessment"), 80
+            )
             if isinstance(s.get("willingness_to_pay"), dict)
             else None,
         }
-        for s in segs[:4]
+        for s in segs[:3]
         if isinstance(s, dict)
     ]
 
@@ -188,81 +244,81 @@ def _summarize_context(
     compact_comp = {
         "competitors": [
             {
-                "company": c.get("company"),
-                "type": c.get("competitor_type"),
-                "target_customers": c.get("target_customers"),
-                "strengths": (c.get("strengths") or [])[:2],
-                "weaknesses": (c.get("weaknesses") or [])[:2],
+                "company": _clip(c.get("company") or c.get("name"), 50),
+                "type": c.get("competitor_type") or c.get("category"),
+                "strengths": [_clip(x, 60) for x in (c.get("strengths") or [])[:2]],
+                "weaknesses": [_clip(x, 60) for x in (c.get("weaknesses") or [])[:2]],
             }
-            for c in (ca.get("competitors") or [])[:5]
+            for c in (ca.get("competitors") or [])[:4]
             if isinstance(c, dict)
         ],
-        "market_gaps": [g.get("gap") for g in (ca.get("market_gaps") or [])[:3] if isinstance(g, dict)],
+        "market_gaps": [
+            _clip(g.get("gap") if isinstance(g, dict) else g, 90)
+            for g in (ca.get("market_gaps") or [])[:2]
+            if (isinstance(g, dict) and g.get("gap")) or isinstance(g, str)
+        ],
         "differentiation_opportunities": [
-            {"opportunity": d.get("opportunity"), "explanation": d.get("explanation")}
-            for d in (ca.get("differentiation_opportunities") or [])[:3]
-            if isinstance(d, dict)
+            _clip(d.get("opportunity") if isinstance(d, dict) else d, 90)
+            for d in (ca.get("differentiation_opportunities") or [])[:2]
+            if (isinstance(d, dict) and d.get("opportunity")) or isinstance(d, str)
         ],
     }
 
     mvp_raw = (
         mvp_recommendations.get("recommendation_result")
-        if isinstance(mvp_recommendations, dict) and isinstance(mvp_recommendations.get("recommendation_result"), dict)
+        if isinstance(mvp_recommendations, dict)
+        and isinstance(mvp_recommendations.get("recommendation_result"), dict)
         else mvp_recommendations
     )
     compact_mvp = None
     if isinstance(mvp_raw, dict):
         compact_mvp = {
-            "mvp_objective": mvp_raw.get("mvp_objective"),
-            "value_proposition": mvp_raw.get("value_proposition"),
+            "mvp_objective": _clip(mvp_raw.get("mvp_objective"), 140),
             "core_features": [
-                f.get("feature_name")
-                for f in (mvp_raw.get("features") or [])[:6]
+                _clip(f.get("feature_name"), 60)
+                for f in (mvp_raw.get("features") or [])[:5]
                 if isinstance(f, dict) and f.get("feature_name")
             ],
         }
 
     ctx: Dict[str, Any] = {
-        "startup": idea,
+        "startup": compact_idea,
         "market_overview": {
-            "market_category": ov.get("market_category"),
-            "geographic_scope": ov.get("geographic_scope"),
-            "current_market_conditions": ov.get("current_market_conditions"),
+            "market_category": _clip(ov.get("market_category"), 70),
+            "geographic_scope": _clip(ov.get("geographic_scope"), 50),
+            "current_market_conditions": _clip(ov.get("current_market_conditions"), 150),
         },
         "market_demand": {
-            "demand_summary": md.get("demand_summary"),
-            "customer_problems": (md.get("existing_customer_problems") or [])[:4],
-            "adoption_barriers": (md.get("adoption_barriers") or [])[:3],
+            "demand_summary": _clip(md.get("demand_summary"), 140),
+            "customer_problems": [_clip(x, 80) for x in (md.get("existing_customer_problems") or [])[:2]],
+            "adoption_barriers": [_clip(x, 80) for x in (md.get("adoption_barriers") or [])[:2]],
         },
         "market_size": {
             tier: (ms.get(tier) or {}).get("display_value")
             for tier in ("tam", "sam", "som")
-            if isinstance(ms.get(tier), dict)
+            if isinstance(ms.get(tier), dict) and (ms.get(tier) or {}).get("display_value")
         },
         "customer_segments": compact_segments,
         "recommended_target_segment": {
-            "segment_name": rec_seg.get("segment_name"),
-            "rationale": rec_seg.get("rationale"),
-            "initial_go_to_market_focus": rec_seg.get("initial_go_to_market_focus"),
+            "segment_name": _clip(rec_seg.get("segment_name"), 70),
+            "rationale": _clip(rec_seg.get("rationale"), 120),
         }
-        if isinstance(rec_seg, dict)
+        if isinstance(rec_seg, dict) and rec_seg.get("segment_name")
         else None,
         "competitors_summary": compact_comp if compact_comp["competitors"] else None,
         "mvp_summary": compact_mvp,
-        "swot_summary": swot_analysis if isinstance(swot_analysis, dict) and swot_analysis else None,
+        "swot_summary": _compact_swot(swot_analysis),
     }
     return {k: v for k, v in ctx.items() if v not in (None, {}, [])}
-
 
 def _compact_sources_for_prompt(sources: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [
         {
-            "title": s["title"],
+            "title": _clip(s.get("title"), 80),
             "url": s["url"],
-            "source": s.get("source"),
-            "content": (s.get("content") or "")[:360],
+            "content": _clip(s.get("content"), 200),
         }
-        for s in sources[:5]
+        for s in sources[:4]
     ]
 
 
@@ -450,7 +506,7 @@ def _extract_json_payload(raw_text: str) -> Dict[str, Any]:
     raise GTMGenerationError("Groq GTM response did not contain a valid JSON object.")
 
 
-def _call_groq_json(client: Any, system_content: str, prompt: str, max_retries: int = 2) -> str:
+def _call_groq_json(client: Any, system_content: str, prompt: str, max_retries: int = 1) -> str:
     model_name = (os.getenv("GROQ_MODEL") or GROQ_MODEL).strip()
     for attempt in range(max_retries + 1):
         try:
@@ -461,7 +517,7 @@ def _call_groq_json(client: Any, system_content: str, prompt: str, max_retries: 
                     {"role": "user", "content": prompt},
                 ],
                 "temperature": 0.25,
-                "max_completion_tokens": 3200,
+                "max_completion_tokens": 1600,
                 "response_format": {"type": "json_object"},
             }
             if "gpt-oss" in model_name.lower():
@@ -470,13 +526,31 @@ def _call_groq_json(client: Any, system_content: str, prompt: str, max_retries: 
             return response.choices[0].message.content
         except Exception as exc:
             err_lower = str(exc).lower()
-            is_tpm = "rate_limit" in err_lower or "429" in err_lower or "tokens per minute" in err_lower
+            status_code = getattr(exc, "status_code", None)
+            is_too_large = status_code == 413 or "request too large" in err_lower or "413" in err_lower
+            is_tpd = "tokens per day" in err_lower or "tpd" in err_lower
+            is_tpm = (
+                not is_too_large
+                and not is_tpd
+                and ("tokens per minute" in err_lower or "rate_limit" in err_lower or status_code == 429)
+            )
             if is_tpm and attempt < max_retries:
                 time.sleep(5.0)
                 continue
+            logger.error("GTM Groq request failed (status=%s, type=%s)", status_code, type(exc).__name__)
             if "authentication" in err_lower or "invalid api key" in err_lower:
                 raise GTMConfigurationError("Groq API authentication failed. Please verify GROQ_API_KEY.") from exc
-            raise GTMGenerationError(f"AI Go-To-Market generation failed: {exc}") from exc
+            if is_too_large:
+                raise GTMGenerationError(
+                    "Go-To-Market input context was too large for the AI model limit. Please try again."
+                ) from exc
+            if is_tpd or is_tpm:
+                raise GTMGenerationError(
+                    "Go-To-Market generation is temporarily unavailable because the AI service reached its usage limit. Please try again later."
+                ) from exc
+            raise GTMGenerationError(
+                "AI Go-To-Market generation could not be completed right now. Please try again later."
+            ) from exc
 
 
 def _norm_enum(val: Any, allowed: Tuple[str, ...], default: str) -> str:

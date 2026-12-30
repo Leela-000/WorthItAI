@@ -11,14 +11,13 @@ from models import (
     Idea,
     MarketOpportunityAnalysis,
     CompetitorAnalysis,
+    SwotRiskAnalysis,
 )
 
 from schemas import (
     IdeaCreate,
     MarketOpportunityRequest,
     MarketOpportunityResponse,
-    CompetitorAnalysisRequest,
-    CompetitorAnalysisResponse,
     SwotRiskAnalysisRequest,
     SwotRiskAnalysisResponse,
 )
@@ -39,23 +38,23 @@ from agents.market_opportunity import (
     analyze_market_opportunity,
 )
 
-from agents.competitor_analysis import (
-    InvalidCompetitorInputError,
-    CompetitorResearchUnavailableError,
-    CompetitorAnalysisGenerationError,
+from agents.competitor_agent import (
+    CompetitorAnalysisError,
     analyze_competitors,
 )
 
 from agents.swot_risk_analysis import (
+    GENERIC_FAILURE_USER_MESSAGE as SWOT_GENERIC_ERROR,
     InvalidSwotInputError,
-    SwotResearchUnavailableError,
+    RATE_LIMIT_USER_MESSAGE as SWOT_RATE_LIMIT_ERROR,
     SwotAnalysisGenerationError,
+    SwotConfigurationError,
+    SwotRateLimitError,
+    SwotResearchUnavailableError,
     analyze_swot_risk,
+    sanitize_swot_error_message,
 )
 
-
-class CompetitorAnalysisError(RuntimeError):
-    """Backward-compatible competitor analysis exception."""
 
 
 logger = logging.getLogger(__name__)
@@ -174,7 +173,7 @@ def get_latest_valid_analysis(db, model, idea_id: int):
         db.query(model)
         .filter(
             model.idea_id == idea_id,
-            model.status == "completed",
+            model.status.in_(("completed", "partial")),
             model.result_json.isnot(None),
         )
         .order_by(model.id.desc())
@@ -188,6 +187,19 @@ def get_latest_valid_analysis(db, model, idea_id: int):
             return record
 
     return None
+
+
+def get_latest_reusable_swot(db, idea_id: int):
+    return (
+        db.query(SwotRiskAnalysis)
+        .filter(
+            SwotRiskAnalysis.idea_id == idea_id,
+            SwotRiskAnalysis.status.in_(("completed", "partial")),
+            SwotRiskAnalysis.result_json.isnot(None),
+        )
+        .order_by(SwotRiskAnalysis.id.desc())
+        .first()
+    )
 
 
 # ============================================================
@@ -427,18 +439,17 @@ def submit_idea(
     try:
         competitor_result = analyze_competitors(
             extracted_details=extracted_with_text,
-            customer_segments=segment_context.get("customer_segments"),
+            customer_segments=segment_context.get(
+                "customer_segments"
+            ),
             recommended_target_segment=segment_context.get(
                 "recommended_target_segment"
             ),
             existing_sources=segment_context.get("sources") or web_results,
-            existing_web_results=web_results,
         )
 
-        competitor_analysis = jsonable_encoder(competitor_result)
-
-        if not isinstance(competitor_analysis, dict):
-            raise CompetitorAnalysisGenerationError(
+        if not isinstance(competitor_result, dict):
+            raise CompetitorAnalysisError(
                 "Competitor agent returned an invalid result."
             )
 
@@ -447,7 +458,7 @@ def submit_idea(
         competitor_analysis_status = (
             "error"
             if competitor_analysis_error
-            else competitor_analysis.get("status", "completed")
+            else competitor_result.get("status", "completed")
         )
 
         save_analysis(
@@ -459,25 +470,9 @@ def submit_idea(
             error=competitor_analysis_error,
         )
 
-    except (
-        InvalidCompetitorInputError,
-        CompetitorResearchUnavailableError,
-        CompetitorAnalysisGenerationError,
-    ) as exc:
-
+    except CompetitorAnalysisError as exc:
         competitor_analysis_error = str(exc)
         competitor_analysis_status = "error"
-
-        # Preserve the existing API response contract.
-        # Only missing Groq configuration returns an error object.
-
-        if "Groq API key is not configured" in str(exc):
-            competitor_analysis = {
-                "status": "error",
-                "error": competitor_analysis_error,
-            }
-        else:
-            competitor_analysis = None
 
         logger.error(
             "Competitor analysis failed: %s",
@@ -494,13 +489,11 @@ def submit_idea(
         )
 
     except Exception as exc:
-
         competitor_analysis_error = (
             "Competitor analysis encountered an unexpected error."
         )
 
         competitor_analysis_status = "error"
-        competitor_analysis = None
 
         logger.exception(
             "Unexpected competitor analysis failure: %s",
@@ -602,9 +595,6 @@ def submit_idea(
         "competitor_analysis": competitor_analysis,
         "competitor_analysis_status": competitor_analysis_status,
         "competitor_analysis_error": competitor_analysis_error,
-        "swot_risk_analysis": swot_risk_analysis,
-        "swot_risk_analysis_status": swot_risk_analysis_status,
-        "swot_risk_analysis_error": swot_risk_analysis_error,
     }
 
 
@@ -708,6 +698,8 @@ def rerun_competitor_analysis(
             detail="Idea not found!",
         )
 
+    # STEP 2: Retrieve latest valid Market Opportunity result for context
+
     latest_market = get_latest_valid_analysis(
         db,
         MarketOpportunityAnalysis,
@@ -719,6 +711,8 @@ def rerun_competitor_analysis(
     if not isinstance(market_result, dict):
         market_result = {}
 
+    # STEP 3: Prepare extracted idea details
+
     extracted_details = {
         "startup_name": idea.startup_name,
         "industry": idea.industry,
@@ -729,14 +723,24 @@ def rerun_competitor_analysis(
         "idea_text": idea.idea_text,
     }
 
+    # STEP 4: Reuse available market research context
+
+    customer_segments = market_result.get("customer_segments")
+
+    recommended_target_segment = market_result.get(
+        "recommended_target_segment"
+    )
+
+    existing_sources = market_result.get("sources")
+
+    # STEP 5: Run competitor analysis
+
     try:
         competitor_result = analyze_competitors(
             extracted_details=extracted_details,
-            customer_segments=market_result.get("customer_segments"),
-            recommended_target_segment=market_result.get(
-                "recommended_target_segment"
-            ),
-            existing_sources=market_result.get("sources"),
+            customer_segments=customer_segments,
+            recommended_target_segment=recommended_target_segment,
+            existing_sources=existing_sources,
         )
 
         competitor_payload = jsonable_encoder(competitor_result)
@@ -765,7 +769,7 @@ def rerun_competitor_analysis(
             model=CompetitorAnalysis,
             idea_id=idea_id,
             status=competitor_status,
-            result=competitor_payload,
+            result=competitor_result,
             raise_on_error=True,
         )
 
@@ -773,7 +777,8 @@ def rerun_competitor_analysis(
             "message": "Competitor analysis completed successfully!",
             "idea_id": idea_id,
             "competitor_analysis_status": competitor_status,
-            "competitor_analysis": competitor_payload,
+            "competitor_analysis": competitor_result,
+            "competitor_analysis_error": None,
         }
 
     except InvalidCompetitorInputError as exc:
@@ -802,13 +807,16 @@ def rerun_competitor_analysis(
         logger.exception(
             "Unexpected competitor analysis rerun failure for idea %s.",
             idea_id,
+            exc,
         )
 
         raise HTTPException(
-            status_code=500,
-            detail="Competitor analysis rerun failed unexpectedly.",
+            status_code=502,
+            detail=str(exc),
         )
 
+    except HTTPException:
+        raise
 
 # ============================================================
 # API 4: STANDALONE COMPETITOR ANALYSIS
@@ -860,12 +868,12 @@ def run_competitor_analysis(
 
         raise HTTPException(
             status_code=500,
-            detail="Competitor analysis failed unexpectedly.",
+            detail="Competitor analysis rerun failed unexpectedly.",
         )
 
 
 # ============================================================
-# API 5: RETRIEVE ALL SUBMITTED IDEAS
+# API 4: RETRIEVE ALL SUBMITTED IDEAS
 # ============================================================
 
 @router.get("/")
@@ -993,6 +1001,23 @@ def get_idea_by_id(
 
     competitor_payload = read_analysis_result(latest_competitor)
 
+    # STEP 3b: Retrieve latest SWOT & Risk analysis (sanitized error messages)
+
+    latest_swot = get_latest_analysis(
+        db,
+        SwotRiskAnalysis,
+        idea_id,
+    )
+
+    swot_payload = read_analysis_result(latest_swot)
+    swot_error = (
+        sanitize_swot_error_message(latest_swot.error_message)
+        if latest_swot
+        else None
+    )
+
+    # STEP 4: Return complete idea and analysis summary
+
     return {
         "message": "Idea retrieved successfully!",
 
@@ -1035,4 +1060,215 @@ def get_idea_by_id(
             if latest_competitor
             else None
         ),
+
+        "swot_risk_analysis": swot_payload,
+
+        "swot_risk_analysis_status": (
+            latest_swot.status
+            if latest_swot
+            else None
+        ),
+
+        "swot_risk_analysis_error": swot_error,
     }
+
+
+# ============================================================
+# API 6: RUN / REUSE SWOT AND RISK ANALYSIS (MILESTONE 4)
+# ============================================================
+
+def _persist_swot_outcome(db: Session, idea_id: int | None, status: str, result=None, error: str | None = None):
+    if not idea_id:
+        return
+    idea_exists = db.query(Idea.id).filter(Idea.id == idea_id).first()
+    if idea_exists:
+        save_analysis(
+            db=db,
+            model=SwotRiskAnalysis,
+            idea_id=idea_id,
+            status=status,
+            result=result,
+            error=error,
+        )
+
+
+@router.post(
+    "/swot-risk-analysis",
+    response_model=SwotRiskAnalysisResponse,
+)
+def run_swot_risk_analysis(
+    payload: SwotRiskAnalysisRequest,
+    db: Session = Depends(get_db),
+):
+    # Reuse completed/partial SWOT result when available to avoid burning TPD tokens
+    if payload.idea_id and not payload.force_refresh:
+        cached = get_latest_reusable_swot(db, payload.idea_id)
+        cached_payload = read_analysis_result(cached)
+        if cached_payload:
+            return SwotRiskAnalysisResponse(
+                message="Retrieved existing SWOT and risk analysis.",
+                idea_id=payload.idea_id,
+                swot_risk_analysis_status=cached.status,
+                swot_risk_analysis=cached_payload,
+                error=None,
+                reused_cached=True,
+            )
+
+    # Reuse saved Market Opportunity / Competitor Analysis when omitted or errored in request payload
+    market_ctx = payload.market_opportunity
+    competitor_ctx = payload.competitor_analysis
+    existing_sources = list(payload.existing_sources or [])
+
+    if payload.idea_id:
+        if not isinstance(market_ctx, dict) or market_ctx.get("error"):
+            latest_mo = get_latest_valid_analysis(db, MarketOpportunityAnalysis, payload.idea_id)
+            loaded_mo = read_analysis_result(latest_mo)
+            if isinstance(loaded_mo, dict):
+                market_ctx = loaded_mo
+        if (
+            not isinstance(competitor_ctx, dict)
+            or competitor_ctx.get("error")
+            or not (competitor_ctx.get("competitors") or competitor_ctx.get("market_gaps"))
+        ):
+            latest_comp = get_latest_valid_analysis(db, CompetitorAnalysis, payload.idea_id)
+            loaded_comp = read_analysis_result(latest_comp)
+            if isinstance(loaded_comp, dict) and not loaded_comp.get("error"):
+                competitor_ctx = loaded_comp
+
+        if isinstance(market_ctx, dict):
+            existing_sources.extend(market_ctx.get("sources") or [])
+        if isinstance(competitor_ctx, dict):
+            existing_sources.extend(competitor_ctx.get("sources") or [])
+
+    try:
+        swot_result = analyze_swot_risk(
+            extracted_details=payload.extracted_details,
+            market_opportunity=market_ctx,
+            competitor_analysis=competitor_ctx,
+            existing_sources=existing_sources or None,
+            existing_web_results=payload.existing_web_results,
+        )
+    except InvalidSwotInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except SwotRateLimitError:
+        _persist_swot_outcome(
+            db, payload.idea_id, status="error", error=SWOT_RATE_LIMIT_ERROR
+        )
+        raise HTTPException(status_code=429, detail=SWOT_RATE_LIMIT_ERROR)
+    except SwotConfigurationError as exc:
+        _persist_swot_outcome(
+            db, payload.idea_id, status="error", error=str(exc)
+        )
+        raise HTTPException(status_code=503, detail=str(exc))
+    except (SwotResearchUnavailableError, SwotAnalysisGenerationError) as exc:
+        clean_err = sanitize_swot_error_message(str(exc)) or SWOT_GENERIC_ERROR
+        _persist_swot_outcome(db, payload.idea_id, status="error", error=clean_err)
+        raise HTTPException(status_code=502, detail=clean_err)
+    except Exception:
+        logger.exception("Unexpected SWOT and risk analysis endpoint failure.")
+        _persist_swot_outcome(
+            db, payload.idea_id, status="error", error=SWOT_GENERIC_ERROR
+        )
+        raise HTTPException(status_code=500, detail=SWOT_GENERIC_ERROR)
+
+    result_dict = swot_result.model_dump(mode="json")
+    _persist_swot_outcome(
+        db,
+        payload.idea_id,
+        status=swot_result.status,
+        result=result_dict,
+    )
+
+    return SwotRiskAnalysisResponse(
+        message="SWOT and risk analysis completed successfully!",
+        idea_id=payload.idea_id,
+        swot_risk_analysis_status=swot_result.status,
+        swot_risk_analysis=swot_result,
+        error=None,
+        reused_cached=False,
+    )
+
+
+@router.post(
+    "/{idea_id}/swot-risk-analysis",
+    response_model=SwotRiskAnalysisResponse,
+)
+def run_swot_risk_analysis_for_idea(
+    idea_id: int,
+    force_refresh: bool = False,
+    db: Session = Depends(get_db),
+):
+    idea = db.query(Idea).filter(Idea.id == idea_id).first()
+    if not idea:
+        raise HTTPException(status_code=404, detail="Idea not found!")
+
+    if not force_refresh:
+        cached = get_latest_reusable_swot(db, idea_id)
+        cached_payload = read_analysis_result(cached)
+        if cached_payload:
+            return SwotRiskAnalysisResponse(
+                message="Retrieved existing SWOT and risk analysis.",
+                idea_id=idea_id,
+                swot_risk_analysis_status=cached.status,
+                swot_risk_analysis=cached_payload,
+                error=None,
+                reused_cached=True,
+            )
+
+    latest_market = get_latest_valid_analysis(db, MarketOpportunityAnalysis, idea_id)
+    market_result = read_analysis_result(latest_market)
+
+    latest_competitor = get_latest_valid_analysis(db, CompetitorAnalysis, idea_id)
+    competitor_result = read_analysis_result(latest_competitor)
+
+    existing_sources = []
+    if isinstance(market_result, dict):
+        existing_sources.extend(market_result.get("sources") or [])
+    if isinstance(competitor_result, dict):
+        existing_sources.extend(competitor_result.get("sources") or [])
+
+    extracted_details = {
+        "startup_name": idea.startup_name,
+        "industry": idea.industry,
+        "problem": idea.problem,
+        "solution": idea.solution,
+        "target_audience": idea.target_audience,
+        "summary": idea.summary,
+        "idea_text": idea.idea_text,
+    }
+
+    try:
+        swot_result = analyze_swot_risk(
+            extracted_details=extracted_details,
+            market_opportunity=market_result if isinstance(market_result, dict) else None,
+            competitor_analysis=competitor_result if isinstance(competitor_result, dict) else None,
+            existing_sources=existing_sources or None,
+        )
+    except InvalidSwotInputError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except SwotRateLimitError:
+        _persist_swot_outcome(db, idea_id, status="error", error=SWOT_RATE_LIMIT_ERROR)
+        raise HTTPException(status_code=429, detail=SWOT_RATE_LIMIT_ERROR)
+    except SwotConfigurationError as exc:
+        _persist_swot_outcome(db, idea_id, status="error", error=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc))
+    except (SwotResearchUnavailableError, SwotAnalysisGenerationError) as exc:
+        clean_err = sanitize_swot_error_message(str(exc)) or SWOT_GENERIC_ERROR
+        _persist_swot_outcome(db, idea_id, status="error", error=clean_err)
+        raise HTTPException(status_code=502, detail=clean_err)
+    except Exception:
+        logger.exception("Unexpected SWOT rerun failure for idea %s.", idea_id)
+        _persist_swot_outcome(db, idea_id, status="error", error=SWOT_GENERIC_ERROR)
+        raise HTTPException(status_code=500, detail=SWOT_GENERIC_ERROR)
+
+    result_dict = swot_result.model_dump(mode="json")
+    _persist_swot_outcome(db, idea_id, status=swot_result.status, result=result_dict)
+
+    return SwotRiskAnalysisResponse(
+        message="SWOT and risk analysis completed successfully!",
+        idea_id=idea_id,
+        swot_risk_analysis_status=swot_result.status,
+        swot_risk_analysis=swot_result,
+        error=None,
+        reused_cached=False,
+    )

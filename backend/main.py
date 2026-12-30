@@ -16,6 +16,9 @@ from gtm_module.routes import router as gtm_router
 from mvp_module.database import Base as MVPBase, engine as mvp_engine
 from mvp_module import models as mvp_models  # noqa: F401 - ensure MVP table is registered on MVPBase
 from mvp_module.routes import router as mvp_router
+from report_module.database import Base as ReportBase, engine as report_engine
+from report_module import models as report_models  # noqa: F401 - ensure Report table is registered on ReportBase
+from report_module.routes import router as report_router
 from routes.idea_routes import router as idea_router
 from routes.conversation_routes import router as conversation_router
 
@@ -25,10 +28,11 @@ load_dotenv()
 # Create database tables
 logger = logging.getLogger(__name__)
 
-# Create database tables (preserve existing Milestone 2 DB and initialize MVP & GTM DBs)
+# Create database tables (preserve existing DBs and initialize MVP, GTM, and Report DBs)
 Base.metadata.create_all(bind=engine)
 MVPBase.metadata.create_all(bind=mvp_engine)
 GTMBase.metadata.create_all(bind=gtm_engine)
+ReportBase.metadata.create_all(bind=report_engine)
 
 app = FastAPI(title="WorthIt AI")
 
@@ -69,6 +73,7 @@ app.include_router(
 )
 app.include_router(mvp_router)
 app.include_router(gtm_router)
+app.include_router(report_router)
 
 app.include_router(
     conversation_router,

@@ -1,4 +1,3 @@
-
 import { Link, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import {
@@ -10,8 +9,10 @@ import {
   BookOpen,
   Compass,
   ExternalLink,
+  FileText,
   Globe,
   Layers,
+  LayoutGrid,
   Lightbulb,
   RefreshCw,
   Rocket,
@@ -26,10 +27,10 @@ import { useIdea } from '../data/IdeaContext'
 import {
   runMarketOpportunity,
   runCompetitorAnalysis,
+  runSwotRiskAnalysis,
   generateMVPRecommendations,
   generateGTMStrategy,
-  runMVPRecommendation,
-  runSwotRiskAnalysis,
+  generateValidationReport,
 } from '../Services/api'
 
 import MarketOpportunitySection from '../components/MarketOpportunitySection'
@@ -37,6 +38,7 @@ import CompetitorAnalysisSection from '../components/CompetitorAnalysisSection'
 import MVPRecommendationSection from '../components/MVPRecommendationSection'
 import GoToMarketSection from '../components/GoToMarketSection'
 import SwotRiskSection from '../components/SwotRiskSection'
+import ValidationReportSection from '../components/ValidationReportSection'
 
 const NAV_SECTIONS = [
   { id: 'idea-overview', label: 'Startup Idea Overview', icon: Lightbulb },
@@ -47,13 +49,13 @@ const NAV_SECTIONS = [
   { id: 'mo-segments', label: 'Customer Segments', icon: Users },
   { id: 'mo-comparison', label: 'Segment Comparison', icon: Layers },
   { id: 'competitor-analysis', label: 'Competitor Analysis', icon: Target },
-  { id: 'mvp-recommendations', label: 'MVP Recommendations', icon: Rocket },
-  { id: 'swot-analysis', label: 'SWOT & Risk Analysis', icon: ShieldAlert },
   { id: 'mo-trends', label: 'Market Trends', icon: Compass },
   { id: 'mo-entry', label: 'Opportunities & Barriers', icon: ShieldAlert },
   { id: 'mo-recommendations', label: 'Recommendations', icon: Target },
   { id: 'mvp-recommendations', label: 'MVP Feature Plan', icon: Rocket },
   { id: 'gtm-strategy', label: 'Go-To-Market Plan', icon: Compass },
+  { id: 'swot-analysis', label: 'SWOT & Risk Analysis', icon: LayoutGrid },
+  { id: 'validation-report', label: 'Validation Report', icon: FileText },
   { id: 'mo-sources', label: 'Research Sources', icon: BookOpen },
   { id: 'raw-search', label: 'Initial Tavily Search', icon: Search },
 ]
@@ -201,7 +203,6 @@ export default function ResultsPage() {
   const navigate = useNavigate()
 
   const [isRetrying, setIsRetrying] = useState(false)
-  const [isRetryingSwot, setIsRetryingSwot] = useState(false)
 
   const [competitorAnalysis, setCompetitorAnalysis] = useState(
     analysisResult?.competitor_analysis || null
@@ -232,14 +233,57 @@ export default function ResultsPage() {
   const [gtmError, setGtmError] = useState(
     analysisResult?.gtm_strategy_error || null
   )
-  const [isGeneratingMVP, setIsGeneratingMVP] = useState(false)
-  const [mvpError, setMvpError] = useState(null)
+
+  const [swotAnalysis, setSwotAnalysis] = useState(
+    analysisResult?.swot_risk_analysis || null
+  )
+  const [swotStatus, setSwotStatus] = useState(
+    analysisResult?.swot_risk_analysis_status || null
+  )
+  const [swotError, setSwotError] = useState(
+    analysisResult?.swot_risk_analysis_error || null
+  )
+  const [swotLoading, setSwotLoading] = useState(false)
+
+  const [reportResponse, setReportResponse] = useState(
+    analysisResult?.validation_report_response || null
+  )
+  const [reportLoading, setReportLoading] = useState(false)
+  const [reportError, setReportError] = useState(null)
+  const [activeSection, setActiveSection] = useState('idea-overview')
 
   useEffect(() => {
     if (!analysisResult) {
       navigate('/submit')
     }
   }, [analysisResult, navigate])
+
+  useEffect(() => {
+    const ids = NAV_SECTIONS.map(s => s.id)
+    const elements = ids.map(id => document.getElementById(id)).filter(Boolean)
+    if (elements.length === 0 || typeof IntersectionObserver === 'undefined') return
+
+    const visibleMap = new Map()
+    const observer = new IntersectionObserver(
+      entries => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            visibleMap.set(entry.target.id, entry.boundingClientRect.top)
+          } else {
+            visibleMap.delete(entry.target.id)
+          }
+        })
+        if (visibleMap.size > 0) {
+          const ordered = [...visibleMap.entries()].sort((a, b) => Math.abs(a[1]) - Math.abs(b[1]))
+          setActiveSection(ordered[0][0])
+        }
+      },
+      { rootMargin: '-90px 0px -55% 0px', threshold: [0, 0.1, 0.25] }
+    )
+
+    elements.forEach(el => observer.observe(el))
+    return () => observer.disconnect()
+  }, [analysisResult, swotAnalysis, reportResponse])
 
   useEffect(() => {
     setCompetitorAnalysis(analysisResult?.competitor_analysis || null)
@@ -249,6 +293,10 @@ export default function ResultsPage() {
     setMvpError(analysisResult?.mvp_recommendation_error || null)
     setGtmData(analysisResult?.gtm_strategy_response || null)
     setGtmError(analysisResult?.gtm_strategy_error || null)
+    setSwotAnalysis(analysisResult?.swot_risk_analysis || null)
+    setSwotStatus(analysisResult?.swot_risk_analysis_status || null)
+    setSwotError(analysisResult?.swot_risk_analysis_error || null)
+    setReportResponse(analysisResult?.validation_report_response || null)
   }, [analysisResult])
 
   if (!analysisResult) return null
@@ -262,12 +310,6 @@ export default function ResultsPage() {
   const marketOpportunityError =
     analysisResult.market_opportunity_error || null
 
-  const swotRiskAnalysis = analysisResult.swot_risk_analysis || null
-  const swotRiskAnalysisStatus =
-    analysisResult.swot_risk_analysis_status || null
-  const swotRiskAnalysisError =
-    analysisResult.swot_risk_analysis_error || null
-
   const startupName =
     extracted.startup_name || idea.name || 'Your Startup Idea'
 
@@ -275,6 +317,7 @@ export default function ResultsPage() {
 
   async function handleRetryMarketOpportunity() {
     setIsRetrying(true)
+
     updateAnalysisResult({ market_opportunity_error: null })
 
     try {
@@ -367,10 +410,6 @@ export default function ResultsPage() {
     if (!hasValidMVPInputs) {
       setMvpError(
         'Startup idea details (problem, solution, target audience, and summary) are incomplete. Please review or edit your idea details first.'
-  async function handleGenerateMVP() {
-    if (!extracted || Object.keys(extracted).length === 0) {
-      setMvpError(
-        'Startup idea details are missing. Please submit your idea again.'
       )
       return
     }
@@ -414,9 +453,6 @@ export default function ResultsPage() {
     if (!hasValidMVPInputs) {
       setGtmError(
         'Startup idea details (problem, solution, target audience, and summary) are incomplete. Please review or edit your idea details first.'
-      console.error('MVP recommendation error:', error)
-      setMvpError(
-        error.message || 'Unable to generate MVP recommendations.'
       )
       return
     }
@@ -444,7 +480,7 @@ export default function ResultsPage() {
           marketOpportunity?.recommended_target_segment || null,
         competitorAnalysis,
         mvpRecommendations: mvpRecommendation?.recommendation_result || mvpRecommendation || null,
-        swotAnalysis: analysisResult?.swot_analysis || null,
+        swotAnalysis: swotAnalysis || analysisResult?.swot_analysis || null,
         existingSources: mergedSources.length > 0 ? mergedSources : null,
       })
 
@@ -466,49 +502,99 @@ export default function ResultsPage() {
     }
   }
 
+  async function handleRunSwotAnalysis(forceRefresh = false) {
+    if (swotLoading) return
+
+    setSwotLoading(true)
+    setSwotError(null)
+    updateAnalysisResult({ swot_risk_analysis_error: null })
+
+    try {
+      const mergedSources = [
+        ...(marketOpportunity?.sources || []),
+        ...(competitorAnalysis?.sources || []),
+      ]
+
+      const response = await runSwotRiskAnalysis({
+        ideaId: analysisResult?.idea_id || null,
+        extractedDetails: mvpDetailsForRequest,
+        marketOpportunity,
+        competitorAnalysis,
+        existingSources: mergedSources.length > 0 ? mergedSources : null,
+        existingWebResults: results.length > 0 ? results : null,
+        forceRefresh,
+      })
+
+      setSwotAnalysis(response.swot_risk_analysis || null)
+      setSwotStatus(response.swot_risk_analysis_status || 'completed')
+      setSwotError(null)
+      updateAnalysisResult({
+        swot_risk_analysis: response.swot_risk_analysis || null,
+        swot_risk_analysis_status: response.swot_risk_analysis_status || 'completed',
+        swot_risk_analysis_error: null,
+      })
+    } catch (error) {
+      const message =
+        error?.message ||
+        'SWOT and Risk Analysis is temporarily unavailable. Please try again later.'
+      setSwotStatus('error')
+      setSwotError(message)
+      updateAnalysisResult({
+        swot_risk_analysis_status: 'error',
+        swot_risk_analysis_error: message,
+      })
+    } finally {
+      setSwotLoading(false)
+    }
+  }
+
+  async function handleGenerateValidationReport() {
+    if (reportLoading) return
+
+    setReportLoading(true)
+    setReportError(null)
+
+    try {
+      const response = await generateValidationReport({
+        ideaId: analysisResult?.idea_id || null,
+        extractedDetails: mvpDetailsForRequest,
+        marketOpportunity,
+        marketOpportunityStatus,
+        marketOpportunityError,
+        competitorAnalysis,
+        competitorAnalysisStatus: competitorStatus,
+        competitorAnalysisError: competitorError,
+        swotRiskAnalysis: swotAnalysis,
+        swotRiskAnalysisStatus: swotStatus,
+        swotRiskAnalysisError: swotError,
+        mvpRecommendation,
+        gtmStrategy: gtmData,
+        webSearchResults: results.length > 0 ? results : null,
+      })
+
+      setReportResponse(response)
+      updateAnalysisResult({ validation_report_response: response })
+    } catch (error) {
+      setReportError(
+        error?.message || 'Unable to generate the startup validation report right now.'
+      )
+    } finally {
+      setReportLoading(false)
+    }
+  }
+
   const organizedSourceGroups = buildOrganizedSources(
     marketOpportunity,
     competitorAnalysis
   )
-  async function handleRetrySwot() {
-    setIsRetryingSwot(true)
-
-    updateAnalysisResult({
-      swot_risk_analysis_error: null,
-    })
-
-    try {
-      const response = await runSwotRiskAnalysis({
-        ideaId: analysisResult.idea_id || null,
-        extractedDetails: extracted,
-        marketOpportunity,
-        competitorAnalysis,
-        existingSources: [],
-        existingWebResults: results,
-      })
-
-      updateAnalysisResult({
-        swot_risk_analysis: response.swot_risk_analysis,
-        swot_risk_analysis_status: response.swot_risk_analysis_status,
-        swot_risk_analysis_error: response.error || null,
-      })
-    } catch (error) {
-      updateAnalysisResult({
-        swot_risk_analysis: null,
-        swot_risk_analysis_status: 'error',
-        swot_risk_analysis_error:
-          error.message || 'Unable to complete SWOT and risk analysis.',
-      })
-    } finally {
-      setIsRetryingSwot(false)
-    }
-  }
 
   return (
     <>
       <div className="page-header">
         <div className="container" style={{ textAlign: 'center' }}>
-          <span className="badge badge--teal">Step 3 of 3</span>
+          <span className="badge badge--teal">
+            Step 3 of 3
+          </span>
 
           <h1 style={{ color: 'white', marginBottom: 10 }}>
             Market Opportunity & Research Results
@@ -516,8 +602,7 @@ export default function ResultsPage() {
 
           <p style={{ color: 'rgba(255,255,255,0.65)' }}>
             Evidence-based market opportunity analysis, customer segmentation,
-            competitor analysis, SWOT analysis, and live Tavily research for{' '}
-            {startupName}.
+            competitor analysis, and live Tavily research for {startupName}.
           </p>
         </div>
       </div>
@@ -525,6 +610,8 @@ export default function ResultsPage() {
       <div className="section section--sm">
         <div className="container">
           <div className="results-layout">
+
+            {/* Sidebar Navigation */}
             <aside className="results-sidebar">
               <div className="card" style={{ padding: 16 }}>
                 <div
@@ -543,17 +630,23 @@ export default function ResultsPage() {
                 <nav className="results-nav" aria-label="Results sections">
                   {NAV_SECTIONS.map(sec => {
                     const Icon = sec.icon
+                    const isActive = activeSection === sec.id
 
-                    const organizedSourceGroups = buildOrganizedSources(
-    marketOpportunity,
-    competitorAnalysis
-  )
-
-  return (
+                    return (
                       <a
                         key={sec.id}
                         href={`#${sec.id}`}
-                        className="results-nav__item"
+                        className={`results-nav__item${isActive ? ' active' : ''}`}
+                        aria-current={isActive ? 'location' : undefined}
+                        onClick={e => {
+                          const target = document.getElementById(sec.id)
+                          if (target) {
+                            e.preventDefault()
+                            setActiveSection(sec.id)
+                            target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                            window.history.replaceState(null, '', `#${sec.id}`)
+                          }
+                        }}
                       >
                         <Icon size={15} />
                         <span>{sec.label}</span>
@@ -582,7 +675,10 @@ export default function ResultsPage() {
               </div>
             </aside>
 
+            {/* Main Analysis Content */}
             <div>
+
+              {/* Startup Idea Overview */}
               <section id="idea-overview" style={{ marginBottom: 32 }}>
                 <div className="card" style={{ padding: 28 }}>
                   <div
@@ -606,10 +702,14 @@ export default function ResultsPage() {
                       <h2 style={{ margin: 0 }}>Your Startup Idea</h2>
                     </div>
 
-                    <span className="badge badge--teal">{industry}</span>
+                    <span className="badge badge--teal">
+                      {industry}
+                    </span>
                   </div>
 
-                  <h3 style={{ marginBottom: 12 }}>{startupName}</h3>
+                  <h3 style={{ marginBottom: 12 }}>
+                    {startupName}
+                  </h3>
 
                   <p style={{ marginBottom: 12 }}>
                     {extracted.summary || idea.description}
@@ -634,6 +734,7 @@ export default function ResultsPage() {
                 </div>
               </section>
 
+              {/* Market Opportunity Analysis */}
               <MarketOpportunitySection
                 marketOpportunity={marketOpportunity}
                 status={marketOpportunityStatus}
@@ -643,6 +744,7 @@ export default function ResultsPage() {
                 showSourcesSection={false}
               />
 
+              {/* Competitor Analysis */}
               <section
                 id="competitor-analysis"
                 style={{ marginTop: 40, marginBottom: 40 }}
@@ -672,6 +774,25 @@ export default function ResultsPage() {
                 error={gtmError}
                 onGenerate={handleGenerateGTMStrategy}
                 canGenerate={hasValidMVPInputs}
+              />
+
+              {/* SWOT and Risk Analysis (Milestone 3 / Milestone 4 optimized) */}
+              <SwotRiskSection
+                swotRiskAnalysis={swotAnalysis}
+                status={swotStatus}
+                errorMessage={swotError}
+                isLoading={swotLoading}
+                onRun={() => handleRunSwotAnalysis(false)}
+                onRetry={() => handleRunSwotAnalysis(Boolean(swotAnalysis))}
+              />
+
+              {/* Dedicated Report Generation Agent (Milestone 4) */}
+              <ValidationReportSection
+                reportResponse={reportResponse}
+                loading={reportLoading}
+                error={reportError}
+                onGenerate={handleGenerateValidationReport}
+                canGenerate={Boolean(mvpDetailsForRequest.startup_name || mvpDetailsForRequest.summary || mvpDetailsForRequest.problem)}
               />
 
               {/* Organized Evidence & References */}
@@ -746,30 +867,9 @@ export default function ResultsPage() {
                     </div>
                   ))}
                 </div>
-                <MVPRecommendationSection
-                  recommendation={mvpRecommendation}
-                  loading={isGeneratingMVP}
-                  error={mvpError}
-                  onGenerate={handleGenerateMVP}
-                  canGenerate={Boolean(
-                    extracted && Object.keys(extracted).length > 0
-                  )}
-                />
               </section>
 
-              <section
-                id="swot-analysis"
-                style={{ marginTop: 40, marginBottom: 40 }}
-              >
-                <SwotRiskSection
-                  swotRiskAnalysis={swotRiskAnalysis}
-                  status={swotRiskAnalysisStatus}
-                  errorMessage={swotRiskAnalysisError}
-                  isLoading={isRetryingSwot}
-                  onRetry={handleRetrySwot}
-                />
-              </section>
-
+              {/* Initial Tavily Search Results */}
               <section
                 id="raw-search"
                 style={{ marginTop: 40, marginBottom: 40 }}
@@ -796,8 +896,8 @@ export default function ResultsPage() {
                   className="card"
                   style={{ padding: 20, marginBottom: 20 }}
                 >
-                  <strong>{results.length}</strong>{' '}
-                  initial search results returned by Tavily
+                  <strong>{results.length}</strong>
+                  {' '}initial search results returned by Tavily
                 </div>
 
                 {results.length === 0 ? (
@@ -853,6 +953,7 @@ export default function ResultsPage() {
                 )}
               </section>
 
+              {/* Validate Another Idea */}
               <div
                 className="card card--navy"
                 style={{
@@ -869,6 +970,7 @@ export default function ResultsPage() {
                   <ArrowRight size={16} />
                 </Link>
               </div>
+
             </div>
           </div>
         </div>

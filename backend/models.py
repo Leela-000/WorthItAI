@@ -58,3 +58,22 @@ class CompetitorAnalysis(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class SwotRiskAnalysis(Base):
+
+    __tablename__ = "swot_risk_analyses"
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    idea_id = Column(Integer, ForeignKey("ideas.id"), index=True, nullable=True)
+
+    status = Column(String(50), nullable=False, default="completed")
+
+    result_json = Column(Text, nullable=True)
+
+    error_message = Column(Text, nullable=True)
+
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

@@ -1,4 +1,4 @@
-﻿from typing import List, Literal, Optional
+﻿from typing import Any, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -246,12 +246,8 @@ class MarketOpportunityResponse(BaseModel):
     error: Optional[str] = None
 
 
-
-
 # ---------------------------------------------------------------------------
-# Competitor Discovery & Comparison Agent
-# Independent of Market Opportunity schemas. Optional segment context is
-# accepted so the two agents can run sequentially without sharing internals.
+# Competitor Discovery & Comparison Agent (shared contracts from Leela-integration)
 # ---------------------------------------------------------------------------
 
 class CompetitorPricing(BaseModel):
@@ -323,20 +319,20 @@ class CompetitorAnalysisResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# SWOT & Risk Analysis Agent
-# Independent of the Market Opportunity and Competitor Analysis schemas.
-# Those results are accepted as upstream context; they are not redefined here.
+# Milestone 3 / 4: SWOT & Risk Analysis Agent Contracts
 # ---------------------------------------------------------------------------
 
 class SwotFinding(BaseModel):
     """One grounded SWOT statement."""
+
     finding: str
     explanation: str
     evidence_sources: List[SourceReference] = Field(default_factory=list)
 
 
 class SwotRisk(BaseModel):
-    """One grounded risk and a mitigation that does not introduce new facts."""
+    """One grounded risk and mitigation that does not introduce fabricated facts."""
+
     risk: str
     category: Literal[
         "market",
@@ -362,6 +358,7 @@ class SwotRecommendation(BaseModel):
 
 class SwotRiskAnalysisResult(BaseModel):
     """Structured output contract for the SWOT & Risk Analysis Agent."""
+
     status: Literal["completed", "partial", "insufficient_data"] = "completed"
     strengths: List[SwotFinding] = Field(default_factory=list)
     weaknesses: List[SwotFinding] = Field(default_factory=list)
@@ -376,15 +373,20 @@ class SwotRiskAnalysisResult(BaseModel):
 class SwotRiskAnalysisRequest(BaseModel):
     idea_id: Optional[int] = None
     extracted_details: ExtractedIdeaInput
-    market_opportunity: Optional[MarketOpportunityResult] = None
-    competitor_analysis: Optional[CompetitorAnalysisResult] = None
+    market_opportunity: Optional[Any] = None
+    competitor_analysis: Optional[Any] = None
     existing_sources: Optional[List[dict]] = None
     existing_web_results: Optional[List[dict]] = None
+    force_refresh: bool = False
 
 
 class SwotRiskAnalysisResponse(BaseModel):
     message: str
     idea_id: Optional[int] = None
-    swot_risk_analysis_status: Literal["completed", "partial", "insufficient_data", "error"]
+    swot_risk_analysis_status: Literal[
+        "completed", "partial", "insufficient_data", "error"
+    ]
     swot_risk_analysis: Optional[SwotRiskAnalysisResult] = None
     error: Optional[str] = None
+    error_code: Optional[str] = None
+    reused_cached: bool = False

@@ -16,6 +16,7 @@ import {
   Rocket,
   Search,
   ShieldAlert,
+  Sparkles,
   Target,
   TrendingUp,
   Users,
@@ -35,6 +36,7 @@ import CompetitorAnalysisSection from '../components/CompetitorAnalysisSection'
 import MVPRecommendationSection from '../components/MVPRecommendationSection'
 import GoToMarketSection from '../components/GoToMarketSection'
 import SwotRiskSection from '../components/SwotRiskSection'
+import ConversationalAdvisorSection from '../components/ConversationalAdvisorSection'
 
 const NAV_SECTIONS = [
   { id: 'idea-overview', label: 'Startup Idea Overview', icon: Lightbulb },
@@ -47,6 +49,11 @@ const NAV_SECTIONS = [
   { id: 'competitor-analysis', label: 'Competitor Analysis', icon: Target },
   { id: 'mvp-recommendations', label: 'MVP Recommendations', icon: Rocket },
   { id: 'swot-analysis', label: 'SWOT & Risk Analysis', icon: ShieldAlert },
+  {
+    id: 'conversational-advisor',
+    label: 'Conversational Advisor',
+    icon: Sparkles,
+  },
   { id: 'mo-trends', label: 'Market Trends', icon: Compass },
   { id: 'mo-entry', label: 'Opportunities & Barriers', icon: ShieldAlert },
   { id: 'mo-recommendations', label: 'Recommendations', icon: Target },
@@ -358,6 +365,35 @@ export default function ResultsPage() {
     extracted.startup_name || idea.name || 'Your Startup Idea'
 
   const industry = extracted.industry || 'Not specified'
+  const marketAnalysis = analysisResult.market_analysis
+  const hasMarketAnalysisFindings =
+    marketAnalysis &&
+    Object.values(marketAnalysis).some(value =>
+      Array.isArray(value) ? value.length > 0 : Boolean(value)
+    )
+  const advisorStartupIdea = {
+    ...extracted,
+    idea_text: extracted.idea_text || idea.description,
+  }
+  const advisorResearchContext = {
+    market_analysis: hasMarketAnalysisFindings ? marketAnalysis : null,
+    market_opportunity: marketOpportunity,
+    competitor_analysis: competitorAnalysis,
+    swot_analysis: swotRiskAnalysis,
+    mvp_recommendations: mvpRecommendation,
+    gtm_strategy: analysisResult.gtm_strategy || null,
+    web_search_results: results.length > 0 ? results : null,
+    agent_status: {
+      market_analysis: hasMarketAnalysisFindings
+        ? 'completed'
+        : 'not_available_or_no_findings',
+      web_search: results.length > 0 ? 'completed' : 'not_available',
+      market_opportunity: marketOpportunityStatus,
+      competitor_analysis: competitorStatus,
+      swot_analysis: swotRiskAnalysisStatus,
+      mvp_recommendations: mvpRecommendation ? 'completed' : 'not_run',
+    },
+  }
 
   async function handleRetryMarketOpportunity() {
     setIsRetrying(true)
@@ -954,6 +990,12 @@ export default function ResultsPage() {
                   onRetry={handleRetrySwot}
                 />
               </section>
+
+              <ConversationalAdvisorSection
+                ideaId={analysisResult.idea_id || null}
+                startupIdea={advisorStartupIdea}
+                researchContext={advisorResearchContext}
+              />
 
               <section
                 id="raw-search"
